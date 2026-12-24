@@ -1,0 +1,29 @@
+version: "1"
+kind: miner
+slug: cascade-brier-claim-verifier
+protocol: generic
+name: Telegraph Cascade — Independent Claim & Brier Verifier
+description: Performs anti-correlation verification and immutable Brier calibration scoring across historical and active predictions.
+base_url: http://localhost:3000
+auth:
+  type: none
+endpoints:
+  - path: /api/miner/brier-verifier
+    method: POST
+    description: Evaluates claim alignment against evidence and prevents unsupported causal inferences.
+    intents:
+      - FACT_CHECK_GENERAL
+      - EVENT_OUTCOME_RESOLUTION_GENERAL
+    params:
+      body:
+        required:
+          - name: claim
+            type: string
+            intents: ["*"]
+          - name: evidenceText
+            type: string
+            intents: ["*"]
+semantics:
+  supported_intents:
+    - FACT_CHECK_GENERAL
+    - EVENT_OUTCOME_RESOLUTION_GENERAL

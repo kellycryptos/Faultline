@@ -1,0 +1,33 @@
+version: "1"
+kind: miner
+slug: cascade-au-cyber-advisory
+protocol: generic
+name: Telegraph Cascade — AU Cyber Advisory & CVE Oracle
+description: Queries live Australian cyber incident reporting (Google News AU RSS) and NIST NVD 2.0 CVEs, explicitly separating confirmed facts from unverified correlations.
+base_url: http://localhost:3000
+auth:
+  type: none
+endpoints:
+  - path: /api/miner/cyber-advisory
+    method: GET
+    description: Retrieves latest Australian cyber incident advisories and optional CVE CVSS telemetry.
+    intents:
+      - NEWS_SEARCH_GENERAL
+      - THREAT_INTELLIGENCE_INDICATOR
+      - VULNERABILITY_TRIAGE_GENERAL
+    params:
+      query:
+        optional:
+          - name: entity
+            type: string
+            intents: ["*"]
+            description: "Australian organisation or incident name, e.g. Woolworths Group"
+          - name: cveId
+            type: string
+            intents: ["*"]
+            description: "Optional CVE identifier (CVE-YYYY-NNNN)"
+semantics:
+  supported_intents:
+    - NEWS_SEARCH_GENERAL
+    - THREAT_INTELLIGENCE_INDICATOR
+    - VULNERABILITY_TRIAGE_GENERAL

@@ -1,0 +1,35 @@
+version: "1"
+kind: miner
+slug: cascade-au-supply-logistics
+protocol: generic
+name: Telegraph Cascade — AU Cold-Chain & Maritime Logistics Miner
+description: Quantifies cold-chain truck movements, shelf-buffer hours, linked basket SKU drag, and container port TEU backlogs across Australian corridors.
+base_url: http://localhost:3000
+auth:
+  type: none
+endpoints:
+  - path: /api/miner/supply-logistics
+    method: GET
+    description: Computes multi-order freight and port disruption impacts across 24H, 7D, and 30D horizons.
+    intents:
+      - LIVE_PORT_CONGESTION_GENERAL
+      - SHIPMENT_DELAY_RISK_GENERAL
+    params:
+      query:
+        optional:
+          - name: node
+            type: string
+            intents: ["*"]
+            description: "Logistics node e.g. Port of Melbourne or SE-QLD Horticulture"
+          - name: durationHours
+            type: number
+            intents: ["*"]
+            description: "Disruption horizon in hours (24, 168, 720)"
+          - name: severity
+            type: number
+            intents: ["*"]
+            description: "Severity index 0..100"
+semantics:
+  supported_intents:
+    - LIVE_PORT_CONGESTION_GENERAL
+    - SHIPMENT_DELAY_RISK_GENERAL

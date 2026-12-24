@@ -1,0 +1,31 @@
+version: "1"
+kind: miner
+slug: cascade-asx-financial-impact
+protocol: generic
+name: Telegraph Cascade — ASX Equity & Capital Displacement Miner
+description: Queries ASX equity reactions (WOW.AX, COL.AX, NAB.AX, WES.AX) and models displaced demand with strict competitor-capacity caveats.
+base_url: http://localhost:3000
+auth:
+  type: none
+endpoints:
+  - path: /api/miner/asx-financial
+    method: GET
+    description: Returns ASX price drawdown and displaced-demand guardrails for an Australian entity or ticker.
+    intents:
+      - STOCK_PRICE_ASX_EQUITY
+      - FINANCIAL_DATA_GENERAL
+    params:
+      query:
+        optional:
+          - name: ticker
+            type: string
+            intents: ["*"]
+            description: "ASX ticker symbol e.g. WOW.AX, COL.AX, NAB.AX"
+          - name: entity
+            type: string
+            intents: ["*"]
+            description: "Company name e.g. Woolworths"
+semantics:
+  supported_intents:
+    - STOCK_PRICE_ASX_EQUITY
+    - FINANCIAL_DATA_GENERAL

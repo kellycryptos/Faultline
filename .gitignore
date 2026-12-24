@@ -1,0 +1,19 @@
+# Dependencies & build output
+node_modules/
+.next/
+out/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# Runtime state & logs
+.cascade-state.json
+*.log
+npm-debug.log*
+.DS_Store
+
+# TypeScript / Next generated
+*.tsbuildinfo
+next-env.d.ts

@@ -1,0 +1,31 @@
+version: "1"
+kind: miner
+slug: cascade-au-soci-dependency
+protocol: generic
+name: Telegraph Cascade — AU SOCI Act & Dependency Mapper
+description: Maps Australian organisations to Security of Critical Infrastructure (SOCI) Act 2018 sectors and inspects live DNS/MX/NS/TXT vendor dependencies.
+base_url: http://localhost:3000
+auth:
+  type: none
+endpoints:
+  - path: /api/miner/soci-dependency
+    method: GET
+    description: Returns SOCI Act 2018 classification and observed DNS/SaaS/cloud dependency surface.
+    intents:
+      - CORPORATE_REGISTRY_LOOKUP_GENERAL
+      - VENDOR_VERIFY_GENERAL
+    params:
+      query:
+        optional:
+          - name: organization
+            type: string
+            intents: ["*"]
+            description: "Organisation slug or name (e.g. woolworths, auspost, nab, yotpo)"
+          - name: domain
+            type: string
+            intents: ["*"]
+            description: "Target domain e.g. woolworths.com.au"
+semantics:
+  supported_intents:
+    - CORPORATE_REGISTRY_LOOKUP_GENERAL
+    - VENDOR_VERIFY_GENERAL
