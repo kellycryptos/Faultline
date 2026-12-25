@@ -361,18 +361,46 @@ function deriveDynamicDiscovery(
 
   // Check if Truvian ASX (#7052) returned share price move
   if (/market value|coles|wow|asx:/.test(rawText)) {
+    const stepCandidates = [
+      {
+        label: "Secondary Supplier & Retail Margin Spillover",
+        sector: "ASX Capital & Competitor Margin",
+        entities: ["Coles (COL.AX)", "Aldi Australia", "Regional Suppliers"],
+        followUp: `Are ${ent.short}'s displaced customers causing cold-chain overtime or stockout pressure at Coles and regional suppliers?`,
+        prob: 74,
+        offset: [-3.4, 2.2] as [number, number],
+      },
+      {
+        label: "3rd-Order Wholesale & Cold-Chain Repricing",
+        sector: "Wholesale Logistics & Contract Margin",
+        entities: ["Regional Freight Pools", "Fresh Produce Packers", "Insured Inventory"],
+        followUp: `How does ${ent.short}'s displaced freight and shrink feed into Hop ${(parentBranch?.hop ?? 1) + 2} retail pricing & supplier credit covenants?`,
+        prob: 67,
+        offset: [1.6, 3.1] as [number, number],
+      },
+      {
+        label: "4th-Order Consumer Basket & Credit Spread",
+        sector: "Household Spend & Working Capital",
+        entities: ["Independent Grocers", "Agri Working Capital", "Regional Fuel Stops"],
+        followUp: `Quantify Hop ${(parentBranch?.hop ?? 1) + 2} cash-conversion lag across regional suppliers tied to ${ent.short}.`,
+        prob: 61,
+        offset: [-4.1, -1.9] as [number, number],
+      },
+    ];
+    const pickedCandidate =
+      stepCandidates.find((c) => !existingLabels.has(c.label.toLowerCase())) ||
+      stepCandidates[(parentBranch?.hop ?? 1) % stepCandidates.length];
+    const baseLng = Math.min(152.5, Math.max(115.5, (parentBranch?.coords[0] ?? ent.coords[0]) + pickedCandidate.offset[0]));
+    const baseLat = Math.min(-18.5, Math.max(-38.8, (parentBranch?.coords[1] ?? ent.coords[1]) + pickedCandidate.offset[1]));
     return {
-      discoveredLabel: "Secondary Supplier & Retail Margin Spillover",
-      discoveredSector: "ASX Capital & Competitor Margin",
-      discoveredEntities: ["Coles (COL.AX)", "Aldi Australia", "Regional Suppliers"],
-      followUpQuestion: `Are ${ent.short}'s displaced customers causing overtime or cold-chain capacity strain at Coles and regional suppliers?`,
+      discoveredLabel: pickedCandidate.label,
+      discoveredSector: pickedCandidate.sector,
+      discoveredEntities: pickedCandidate.entities,
+      followUpQuestion: pickedCandidate.followUp,
       kind: "money",
       epistemicClass: "verified_model",
-      prob: 74,
-      coords: [
-        (parentBranch?.coords[0] ?? ent.coords[0]) - 2.6,
-        (parentBranch?.coords[1] ?? ent.coords[1]) + 1.8,
-      ],
+      prob: pickedCandidate.prob,
+      coords: [baseLng, baseLat],
     };
   }
 

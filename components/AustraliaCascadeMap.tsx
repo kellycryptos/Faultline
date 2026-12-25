@@ -461,6 +461,18 @@ export function AustraliaCascadeMap({
         const speed = 3400 - (props.severity / 100) * 1400;
         const basePulse = (now % speed) / speed;
         const baseAlpha = matchesFootprint(selEnt, props.footprintTags) ? 0.94 : 0.18;
+        const placedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+        const reserveLabelBox = (x: number, y: number, wBox: number, hBox: number, force = false) => {
+          const box = { x1: x - 2, y1: y - hBox / 2 - 2, x2: x + wBox + 2, y2: y + hBox / 2 + 2 };
+          if (!force) {
+            const collides = placedBoxes.some(
+              (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+            );
+            if (collides) return false;
+          }
+          placedBoxes.push(box);
+          return true;
+        };
 
         veins.forEach((v, idx) => {
           const parentV = v.parent ? byId.get(v.parent) : null;
@@ -508,10 +520,21 @@ export function AustraliaCascadeMap({
             v.epistemicClass === "confirmed" ? `H${v.hop}·FACT` : `H${v.hop}·${prob}%`;
           const pw = drawProbPill(pillText, pillX, p1.y, col, onLeft);
           const lblX = onLeft ? pillX - pw - 5 : pillX + pw + 5;
+          ctx.font = "500 10.5px -apple-system, sans-serif";
+          const lblW = ctx.measureText(v.label).width;
+          const lblStartX = onLeft ? lblX - lblW : lblX;
+          let labelY = p1.y;
+          if (!reserveLabelBox(lblStartX, labelY, lblW, 14, isSelV || inLineage)) {
+            if (reserveLabelBox(lblStartX, labelY + 15, lblW, 14, false)) {
+              labelY += 15;
+            } else if (reserveLabelBox(lblStartX, labelY - 15, lblW, 14, false)) {
+              labelY -= 15;
+            }
+          }
           drawLabel(
             v.label,
             lblX,
-            p1.y,
+            labelY,
             isSelV || inLineage ? "#FFFFFF" : "#D8E0EC",
             "500 10.5px -apple-system, sans-serif",
             onLeft ? "right" : "left"
@@ -538,6 +561,7 @@ export function AustraliaCascadeMap({
       }
 
       // Primary Anchor & Incident Pins
+      const placedEntLabels: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
       Object.values(props.entities).forEach((ent) => {
         if (props.mode === "replay" && ent.type === "incident" && ent.firstSeen > props.asOfDate) {
           return;
@@ -580,24 +604,39 @@ export function AustraliaCascadeMap({
         let ox = 9;
         let oy = 0;
         let align: CanvasTextAlign = "left";
-        if (ent.id === "nab") { ox = -9; oy = 8; align = "right"; }
+        if (ent.id === "woolworths") { ox = -9; oy = -10; align = "right"; }
+        if (ent.id === "yotpo") { ox = 9; oy = -14; align = "left"; }
+        if (ent.id === "home-affairs") { ox = -9; oy = -2; align = "right"; }
+        if (ent.id === "nab") { ox = -9; oy = 10; align = "right"; }
         if (ent.id === "auspost") { ox = -9; oy = -8; align = "right"; }
-        if (ent.id === "bunnings") { ox = 9; oy = 10; align = "left"; }
-        if (ent.id === "aldi") { ox = -9; oy = -10; align = "right"; }
-        if (ent.id === "agd") { ox = 9; oy = 10; align = "left"; }
-        if (ent.id === "aws-syd") { ox = 9; oy = 11; align = "left"; }
-        if (ent.id === "port-melb") { ox = 9; oy = 14; align = "left"; }
+        if (ent.id === "bunnings") { ox = 9; oy = 12; align = "left"; }
+        if (ent.id === "aldi") { ox = -9; oy = -12; align = "right"; }
+        if (ent.id === "agd") { ox = 9; oy = 11; align = "left"; }
+        if (ent.id === "aws-syd") { ox = 9; oy = 13; align = "left"; }
+        if (ent.id === "port-melb") { ox = 9; oy = 22; align = "left"; }
 
         ctx.save();
-        ctx.globalAlpha = alpha;
-        drawLabel(
-          ent.short,
-          p.x + ox,
-          p.y + oy,
-          isSel ? "#FFFFFF" : "#CFD8E6",
-          "600 11px -apple-system, sans-serif",
-          align
+        ctx.font = "600 11px -apple-system, sans-serif";
+        const wEntLbl = ctx.measureText(ent.short).width;
+        const lx1 = align === "right" ? p.x + ox - wEntLbl : p.x + ox;
+        const ly1 = p.y + oy - 7;
+        const entBox = { x1: lx1 - 2, y1: ly1 - 2, x2: lx1 + wEntLbl + 2, y2: ly1 + 16 };
+        const overlapsExisting = placedEntLabels.some(
+          (b) => !(entBox.x2 < b.x1 || entBox.x1 > b.x2 || entBox.y2 < b.y1 || entBox.y1 > b.y2)
         );
+        const showAnchorLabel = isSel || !overlapsExisting || !props.selectedId;
+        if (showAnchorLabel) {
+          placedEntLabels.push(entBox);
+          ctx.globalAlpha = props.selectedId && !isSel ? Math.min(alpha, 0.58) : alpha;
+          drawLabel(
+            ent.short,
+            p.x + ox,
+            p.y + oy,
+            isSel ? "#FFFFFF" : "#CFD8E6",
+            "600 11px -apple-system, sans-serif",
+            align
+          );
+        }
         ctx.restore();
 
         nextHits.push({
