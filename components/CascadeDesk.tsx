@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FOOTPRINT_TAGS, REPLAY_STEPS } from "@/lib/au-geo";
-import { getActiveBranches } from "@/lib/cascade-view";
+import { findIndirectFootprintPaths, getActiveBranches } from "@/lib/cascade-view";
 import { BrierCalibrationRow } from "@/lib/miners/brier-verifier";
 import {
   CascadeEntity,
@@ -41,6 +41,9 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
     money: true,
   });
   const [footprintTags, setFootprintTags] = useState<string[]>([]);
+  const [footprintQuery, setFootprintQuery] = useState<string>("");
+  const [highlightedPathIds, setHighlightedPathIds] = useState<Set<string>>(new Set());
+  const [maxHop, setMaxHop] = useState<number | null>(null);
   const [footprintOpen, setFootprintOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [streamOpen, setStreamOpen] = useState(false);
@@ -138,11 +141,18 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
       }
       const ent = entities[id];
       if (!ent) return;
-      const veins = getActiveBranches(ent, { mode, severity, asOfDate, channels });
+      const veins = getActiveBranches(ent, {
+        mode,
+        severity,
+        detDuration,
+        asOfDate,
+        channels,
+        maxHop: maxHop ?? undefined,
+      });
       setSelectedVeinId(veins[0]?.id || null);
       if (mode === "detonate") setShockPulseKey((k) => k + 1);
     },
-    [entities, mode, severity, asOfDate, channels]
+    [entities, mode, severity, detDuration, asOfDate, channels, maxHop]
   );
 
   const handleRunSignalTick = useCallback(async () => {
@@ -177,16 +187,26 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
   }, [autoCycle, handleRunSignalTick]);
 
   const handleInvestigate = useCallback(
-    async (entityId: string, question: string) => {
+    async (
+      entityId: string,
+      question: string,
+      options?: { parentBranchId?: string; expandDepth?: number }
+    ) => {
       setInvestigating(true);
       try {
         const res = await fetch("/api/investigate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ entityId, question }),
+          body: JSON.stringify({
+            entityId,
+            question,
+            parentBranchId: options?.parentBranchId,
+            expandDepth: options?.expandDepth ?? 1,
+          }),
         });
         const data = await res.json();
         await syncFromApi(mode, severity, detDuration, asOfDate);
+        if (data?.branch?.id) setSelectedVeinId(data.branch.id);
         if (data?.whatChanged?.summary) {
           showToast(data.whatChanged.summary);
         }
@@ -197,6 +217,19 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
       }
     },
     [mode, severity, detDuration, asOfDate, syncFromApi, showToast]
+  );
+
+  const indirectPaths = React.useMemo(
+    () =>
+      footprintQuery.trim()
+        ? findIndirectFootprintPaths(entities, footprintQuery, {
+            mode,
+            severity,
+            detDuration,
+            asOfDate,
+          })
+        : [],
+    [entities, footprintQuery, mode, severity, detDuration, asOfDate]
   );
 
   const handleFireWebhook = useCallback(
@@ -330,12 +363,67 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
               <div className="sec-head" style={{ marginBottom: 6 }}>
                 <span>Enterprise / SOCI Footprint</span>
                 <button
-                  onClick={() => setFootprintTags([])}
+                  onClick={() => {
+                    setFootprintTags([]);
+                    setFootprintQuery("");
+                    setHighlightedPathIds(new Set());
+                  }}
                   style={{ fontSize: 10.5, color: "var(--text-muted)" }}
                 >
                   Clear
                 </button>
               </div>
+              <input
+                type="text"
+                value={footprintQuery}
+                onChange={(e) => {
+                  setFootprintQuery(e.target.value);
+                  if (!e.target.value.trim()) setHighlightedPathIds(new Set());
+                }}
+                placeholder="Find indirect reach (e.g. Coles, Services Australia, Akamai)..."
+                style={{
+                  width: "100%",
+                  height: 28,
+                  padding: "0 8px",
+                  marginBottom: 8,
+                  borderRadius: 4,
+                  border: "1px solid var(--border-strong)",
+                  background: "var(--bg-canvas)",
+                  color: "var(--text-primary)",
+                  fontSize: 11,
+                }}
+              />
+              {indirectPaths.length > 0 && (
+                <div style={{ marginBottom: 8, maxHeight: 150, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+                  {indirectPaths.slice(0, 4).map((p, idx) => (
+                    <button
+                      key={`${p.entityId}-${idx}`}
+                      onClick={() => {
+                        setActiveTab("cascade");
+                        setSelectedId(p.entityId);
+                        setSelectedVeinId(p.pathBranchIds[p.pathBranchIds.length - 1] || null);
+                        setHighlightedPathIds(new Set(p.pathBranchIds));
+                        setFootprintOpen(false);
+                      }}
+                      style={{
+                        textAlign: "left",
+                        padding: "6px 7px",
+                        borderRadius: 4,
+                        border: "1px solid rgba(52,168,123,0.35)",
+                        background: "var(--bg-canvas)",
+                        fontSize: 10.5,
+                      }}
+                    >
+                      <div className="mono" style={{ fontSize: 9.5, color: "#5EC99F" }}>
+                        HOP {p.hopDepth} · {p.exposureType.replace(/_/g, " ").toUpperCase()}
+                      </div>
+                      <div style={{ color: "var(--text-primary)", marginTop: 2 }}>
+                        {p.pathLabels.join(" → ")}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
               {FOOTPRINT_TAGS.map((t) => {
                 const checked = footprintTags.includes(t.id);
                 return (
@@ -391,16 +479,20 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
             selectedVeinId={selectedVeinId}
             severity={severity}
             detDuration={detDuration}
+            maxHop={maxHop}
             asOfDate={asOfDate}
             channels={channels}
             footprintTags={footprintTags}
+            highlightedPathIds={highlightedPathIds}
             shockPulseKey={shockPulseKey}
             onSelectEntity={(id) => {
               setActiveTab("cascade");
+              setHighlightedPathIds(new Set());
               handleSelectEntity(id);
             }}
             onSelectVein={(veinId) => {
               setSelectedVeinId(veinId);
+              setHighlightedPathIds(new Set());
               setActiveTab("cascade");
             }}
           />
@@ -425,6 +517,25 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
                   {ch.label}
                 </button>
               ))}
+              {selectedId && (
+                <>
+                  <span className="bb-sep" />
+                  {[
+                    { val: null, lbl: "All Hops" },
+                    { val: 2, lbl: "≤H2" },
+                    { val: 3, lbl: "≤H3" },
+                    { val: 5, lbl: "≤H5" },
+                  ].map((h) => (
+                    <button
+                      key={h.lbl}
+                      className={`pill-btn ${maxHop === h.val ? "active" : ""}`}
+                      onClick={() => setMaxHop(h.val)}
+                    >
+                      {h.lbl}
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
 
             <div className="bb-right">
@@ -474,6 +585,29 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
                       }}
                     >
                       {d}
+                    </button>
+                  ))}
+                  <span className="bb-sep" />
+                  {[
+                    { s: 10, lbl: "Best" },
+                    { s: 50, lbl: "Base" },
+                    { s: 90, lbl: "Worst" },
+                  ].map((sc) => (
+                    <button
+                      key={sc.lbl}
+                      className={`pill-btn ${
+                        (sc.s === 10 && severity < 30) ||
+                        (sc.s === 50 && severity >= 30 && severity <= 70) ||
+                        (sc.s === 90 && severity > 70)
+                          ? "active"
+                          : ""
+                      }`}
+                      onClick={() => {
+                        setSeverity(sc.s);
+                        setShockPulseKey((k) => k + 1);
+                      }}
+                    >
+                      {sc.lbl}
                     </button>
                   ))}
                   <span className="bb-sep" />
@@ -555,6 +689,7 @@ export function CascadeDesk({ initial }: { initial: InitialData }) {
           mode={mode}
           severity={severity}
           detDuration={detDuration}
+          maxHop={maxHop}
           replayIdx={replayIdx}
           asOfDate={asOfDate}
           channels={channels}

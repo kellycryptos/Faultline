@@ -60,16 +60,21 @@ async function main() {
   assert.equal(asx.ticker, "WOW.AX");
   assert.equal(soci.sociClassification.regulatedUnderSoci2018, true);
 
-  console.log("6. Verifying autonomous investigation loop + follow-up generation + webhook...");
+  console.log("6. Verifying multi-hop butterfly expansion + indirect Footprint paths + webhook...");
   registerWebhook({ url: "http://127.0.0.1:9/unused-sink", label: "Test Sink" });
   const inv = await runAutonomousInvestigation({
     entityId: "woolworths",
     question: "Are Coles and independent grocers absorbing displaced SE-QLD berry volume?",
     useTelegraphLive: false,
+    expandDepth: 2,
   });
   assert.equal(inv.ok, true);
+  assert.equal(inv.stepsExecuted.length, 2, "Butterfly expandDepth=2 executes 2 chained hops");
+  assert.ok(inv.branch.hop >= 3, "Dynamic cascade expands past 2 hops");
   assert.ok(inv.derivedFollowUp.length > 10, "Follow-up question autonomously generated");
   assert.ok(inv.webhookDeliveries.length >= 1, "Webhook delivery attempted");
+  const fpSnap = getCascadeSnapshot({ mode: "live", footprintQuery: "Services Australia" });
+  assert.ok(fpSnap.footprintPaths.length >= 1, "Indirect Footprint path finds Services Australia via AusPost");
   const hooks = listWebhooks();
   assert.ok(hooks.recentDeliveries.length >= 1);
 

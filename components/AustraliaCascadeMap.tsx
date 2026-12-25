@@ -2,7 +2,14 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { AU_CITIES, AU_STATES } from "@/lib/au-geo";
-import { branchMetric, branchProb, getActiveBranches, kindColor, matchesFootprint } from "@/lib/cascade-view";
+import {
+  branchMetric,
+  branchProb,
+  getActiveBranches,
+  getBranchLineageIds,
+  kindColor,
+  matchesFootprint,
+} from "@/lib/cascade-view";
 import { CascadeEntity, WorkspaceMode } from "@/lib/types";
 
 interface HitTarget {
@@ -14,6 +21,7 @@ interface HitTarget {
   r: number;
   title: string;
   prob: string;
+  hop?: number;
   color: string;
   impact: string;
   model: string;
@@ -27,9 +35,11 @@ interface Props {
   selectedVeinId: string | null;
   severity: number;
   detDuration: number;
+  maxHop: number | null;
   asOfDate: string;
   channels: Record<string, boolean>;
   footprintTags: string[];
+  highlightedPathIds: Set<string>;
   shockPulseKey: number;
   onSelectEntity: (id: string) => void;
   onSelectVein: (veinId: string) => void;
@@ -42,9 +52,11 @@ export function AustraliaCascadeMap({
   selectedVeinId,
   severity,
   detDuration,
+  maxHop,
   asOfDate,
   channels,
   footprintTags,
+  highlightedPathIds,
   shockPulseKey,
   onSelectEntity,
   onSelectVein,
@@ -85,9 +97,11 @@ export function AustraliaCascadeMap({
     selectedVeinId,
     severity,
     detDuration,
+    maxHop,
     asOfDate,
     channels,
     footprintTags,
+    highlightedPathIds,
   });
 
   useEffect(() => {
@@ -98,11 +112,25 @@ export function AustraliaCascadeMap({
       selectedVeinId,
       severity,
       detDuration,
+      maxHop,
       asOfDate,
       channels,
       footprintTags,
+      highlightedPathIds,
     };
-  }, [entities, mode, selectedId, selectedVeinId, severity, detDuration, asOfDate, channels, footprintTags]);
+  }, [
+    entities,
+    mode,
+    selectedId,
+    selectedVeinId,
+    severity,
+    detDuration,
+    maxHop,
+    asOfDate,
+    channels,
+    footprintTags,
+    highlightedPathIds,
+  ]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -117,12 +145,12 @@ export function AustraliaCascadeMap({
     if (mode === "detonate") animRef.current.shockRing = 1.0;
     const z =
       selectedId === "woolworths"
-        ? 1.45
+        ? 1.38
         : selectedId === "yotpo"
-          ? 1.55
+          ? 1.5
           : selectedId === "aws-syd"
-            ? 1.2
-            : 1.7;
+            ? 1.18
+            : 1.62;
     camRef.current.tLng = ent.coords[0];
     camRef.current.tLat = ent.coords[1];
     camRef.current.tZoom = z;
@@ -203,10 +231,10 @@ export function AustraliaCascadeMap({
     ) {
       if (!ctx) return 0;
       ctx.save();
-      ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
       const tw = ctx.measureText(probText).width;
       const pw = tw + 10;
-      const ph = 16;
+      const ph = 15;
       const rx = alignRight ? x - pw : x;
       const ry = y - ph / 2;
 
@@ -244,6 +272,14 @@ export function AustraliaCascadeMap({
       const cx2 = p0.x + dx * 0.65;
       const cy2 = p1.y - dy * 0.1;
 
+      const evalPt = (t: number) => {
+        const u = 1 - t;
+        return {
+          x: u * u * u * p0.x + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * p1.x,
+          y: u * u * u * p0.y + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * p1.y,
+        };
+      };
+
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = color;
@@ -255,24 +291,34 @@ export function AustraliaCascadeMap({
       const steps = 28;
       const maxS = Math.max(1, Math.floor(steps * growth));
       for (let i = 0; i <= maxS; i++) {
-        const t = i / steps;
-        const u = 1 - t;
-        const x = u * u * u * p0.x + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * p1.x;
-        const y = u * u * u * p0.y + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * p1.y;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const pt = evalPt(i / steps);
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
       }
       ctx.stroke();
 
-      if (growth >= 0.98) {
-        const t = pulseT;
-        const u = 1 - t;
-        const px = u * u * u * p0.x + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * p1.x;
-        const py = u * u * u * p0.y + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * p1.y;
+      // Directional arrowhead near destination to clearly show cascade flow direction
+      if (growth >= 0.85) {
+        const tail = evalPt(0.84);
+        const head = evalPt(0.95);
+        const ang = Math.atan2(head.y - tail.y, head.x - tail.x);
+        const sz = Math.max(4.5, width * 2.2);
         ctx.setLineDash([]);
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(px, py, Math.max(2, width + 0.4), 0, Math.PI * 2);
+        ctx.moveTo(head.x, head.y);
+        ctx.lineTo(head.x - sz * Math.cos(ang - 0.45), head.y - sz * Math.sin(ang - 0.45));
+        ctx.lineTo(head.x - sz * Math.cos(ang + 0.45), head.y - sz * Math.sin(ang + 0.45));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (growth >= 0.98) {
+        const pt = evalPt(pulseT);
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(2, width + 0.5), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -383,16 +429,23 @@ export function AustraliaCascadeMap({
 
       const nextHits: HitTarget[] = [];
 
-      // Branching Cascade Veins
+      // N-Hop Butterfly Cascade Veins
       if (selEnt && (props.mode !== "replay" || selEnt.firstSeen <= props.asOfDate)) {
         const origin = lngLatToScreen(selEnt.coords[0], selEnt.coords[1], w, h);
         const veins = getActiveBranches(selEnt, {
           mode: props.mode,
           severity: props.severity,
+          detDuration: props.detDuration,
           asOfDate: props.asOfDate,
           channels: props.channels,
+          maxHop: props.maxHop ?? undefined,
         });
         const byId = new Map(veins.map((v) => [v.id, v]));
+
+        // Highlight full lineage back to origin for selected branch OR active Footprint path
+        const selectedLineage = getBranchLineageIds(veins, props.selectedVeinId);
+        const activeHighlightSet =
+          props.highlightedPathIds.size > 0 ? props.highlightedPathIds : selectedLineage;
 
         if (animRef.current.shockRing > 0) {
           const rad = (1 - animRef.current.shockRing) * 95;
@@ -407,7 +460,7 @@ export function AustraliaCascadeMap({
 
         const speed = 3400 - (props.severity / 100) * 1400;
         const basePulse = (now % speed) / speed;
-        const veinAlpha = matchesFootprint(selEnt, props.footprintTags) ? 0.94 : 0.15;
+        const baseAlpha = matchesFootprint(selEnt, props.footprintTags) ? 0.94 : 0.18;
 
         veins.forEach((v, idx) => {
           const parentV = v.parent ? byId.get(v.parent) : null;
@@ -416,11 +469,17 @@ export function AustraliaCascadeMap({
             : origin;
           const p1 = lngLatToScreen(v.coords[0], v.coords[1], w, h);
           const col = kindColor(v.kind);
-          const prob = branchProb(v, props.mode, props.severity);
+          const prob = branchProb(v, props.mode, props.severity, props.detDuration);
           const isSelV = props.selectedVeinId === v.id;
-          const probScale = 0.8 + (prob / 100) * 1.4;
-          const width = isSelV ? 2.6 : 1.3 * probScale;
-          const dashed = v.kind === "modeled" || v.kind === "open" || v.epistemicClass === "simulated";
+          const inLineage = activeHighlightSet.has(v.id);
+          const hasLineageFilter = activeHighlightSet.size > 0;
+          const edgeAlpha = hasLineageFilter ? (inLineage ? 0.98 : 0.25) : baseAlpha;
+          const probScale = 0.8 + (prob / 100) * 1.3;
+          const hopWeight = Math.max(0.75, 1.35 - (v.hop - 1) * 0.14);
+          const width = isSelV || inLineage ? 2.6 : 1.25 * probScale * hopWeight;
+          const dashed =
+            v.kind === "modeled" || v.kind === "open" || v.epistemicClass === "simulated";
+
           drawBranchCurve(
             p0,
             p1,
@@ -428,30 +487,32 @@ export function AustraliaCascadeMap({
             width,
             dashed,
             animRef.current.veinGrowth,
-            (basePulse + idx * 0.13) % 1,
-            veinAlpha
+            (basePulse + v.hop * 0.18 + idx * 0.08) % 1,
+            edgeAlpha
           );
 
           ctx.save();
-          ctx.globalAlpha = veinAlpha;
+          ctx.globalAlpha = edgeAlpha;
           ctx.fillStyle = col;
-          ctx.strokeStyle = "#0A0D12";
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = inLineage ? "#FFFFFF" : "#0A0D12";
+          ctx.lineWidth = inLineage ? 2 : 1.5;
+          const nodeRadius = isSelV ? 5.6 : Math.max(3.1, 4.6 - (v.hop - 1) * 0.35);
           ctx.beginPath();
-          ctx.arc(p1.x, p1.y, isSelV ? 5.2 : 3.8, 0, Math.PI * 2);
+          ctx.arc(p1.x, p1.y, nodeRadius, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
 
           const onLeft = p1.x < origin.x;
           const pillX = p1.x + (onLeft ? -8 : 8);
-          const pillText = v.epistemicClass === "confirmed" ? "FACT" : `${prob}%`;
+          const pillText =
+            v.epistemicClass === "confirmed" ? `H${v.hop}·FACT` : `H${v.hop}·${prob}%`;
           const pw = drawProbPill(pillText, pillX, p1.y, col, onLeft);
           const lblX = onLeft ? pillX - pw - 5 : pillX + pw + 5;
           drawLabel(
             v.label,
             lblX,
             p1.y,
-            isSelV ? "#FFFFFF" : "#D8E0EC",
+            isSelV || inLineage ? "#FFFFFF" : "#D8E0EC",
             "500 10.5px -apple-system, sans-serif",
             onLeft ? "right" : "left"
           );
@@ -464,10 +525,12 @@ export function AustraliaCascadeMap({
             x: p1.x,
             y: p1.y,
             r: 14,
+            hop: v.hop,
             title: v.label,
-            prob: v.epistemicClass === "confirmed" ? "CONFIRMED" : `${prob}%`,
+            prob: v.epistemicClass === "confirmed" ? `H${v.hop} CONFIRMED` : `H${v.hop} · ${prob}%`,
             color: col,
-            impact: branchMetric(v, props.mode, props.severity, props.detDuration) || v.verdict,
+            impact:
+              branchMetric(v, props.mode, props.severity, props.detDuration) || v.verdict,
             model: v.model,
             apis: v.apis,
           });
@@ -724,10 +787,7 @@ export function AustraliaCascadeMap({
       </div>
 
       {tooltip && (
-        <div
-          className="map-tooltip"
-          style={{ left: tooltip.x, top: tooltip.y }}
-        >
+        <div className="map-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)", lineHeight: 1.3 }}>
               {tooltip.hit.title}

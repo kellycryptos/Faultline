@@ -8,19 +8,28 @@ import {
 import {
   CascadeBranch,
   CascadeEntity,
-  FalsifiableClaim,
   SignalStreamItem,
   WhatChangedEntry,
   WorkspaceMode,
 } from "./types";
-import { askTelegraph, fetchTelegraphHealth } from "./telegraph-client";
+import {
+  callTelegraphMiner,
+  fetchTelegraphHealth,
+  TELEGRAPH_CASCADE_MINERS,
+  TelegraphAskResponse,
+} from "./telegraph-client";
 import { runCyberAdvisoryMiner } from "./miners/cyber-advisory";
 import { runAsxFinancialMiner } from "./miners/asx-financial";
 import { runSociDependencyMiner } from "./miners/soci-dependency";
 import { runSupplyLogisticsMiner } from "./miners/supply-logistics";
 import { computeBrierCalibration, verifyClaimAlignment } from "./miners/brier-verifier";
 import { dispatchWebhooks } from "./webhooks";
-import { branchProb, getActiveBranches, matchesFootprint } from "./cascade-view";
+import {
+  branchProb,
+  findIndirectFootprintPaths,
+  getActiveBranches,
+  matchesFootprint,
+} from "./cascade-view";
 
 function cloneEntities(src: Record<string, CascadeEntity>): Record<string, CascadeEntity> {
   return JSON.parse(JSON.stringify(src));
@@ -35,30 +44,53 @@ const store = {
     {
       entityId: "woolworths",
       question:
-        "Are Coles and independent grocers absorbing displaced Woolworths fresh produce & strawberry supply without pre-Christmas bottlenecks?",
-      intent: "WEB_SEARCH_GENERAL",
+        "Coles vs Woolworths displaced grocery demand, ASX reaction, and downstream supplier exposure",
+      intent: "STOCK_PRICE_ASX_EQUITY",
+      parentBranchId: "w-money" as string | undefined,
     },
     {
       entityId: "auspost",
       question:
-        "Have NSW Supreme Court interim injunctions stopped dark-web distribution of Australia Post consignment records?",
-      intent: "NEWS_SEARCH_GENERAL",
-    },
-    {
-      entityId: "home-affairs",
-      question:
-        "Has the Australian Signals Directorate (ASD) or Home Affairs published any update on whether non-core portal form data was exfiltrated?",
-      intent: "WEB_SEARCH_GENERAL",
+        "Australia Post federal contract buyers (AusTender) and 186 eCommerce integration partners exposed",
+      intent: "PURCHASE_ORDER_VERIFY_GENERAL",
+      parentBranchId: "ap-services-au",
     },
     {
       entityId: "yotpo",
       question:
-        "Have additional Australian eCommerce merchants disclosed exposure from the December 10 Yotpo breach?",
-      intent: "NEWS_SEARCH_GENERAL",
+        "Shared CDN, cloud, and email infrastructure dependencies across Yotpo-affected AU retailers",
+      intent: "DNS_RECORD_LOOKUP_GENERAL",
+      parentBranchId: "y-brands",
+    },
+    {
+      entityId: "home-affairs",
+      question:
+        "Department of Home Affairs AusTender upstream suppliers and inter-agency dependencies (ATO/TIS)",
+      intent: "PURCHASE_ORDER_VERIFY_GENERAL",
+      parentBranchId: "ha-ato-tis",
     },
   ],
   tickCount: 0,
   lastTickAt: "2026-12-23T07:33:56Z",
+};
+
+const DOMAIN_FOR_ENTITY: Record<string, string> = {
+  woolworths: "woolworths.com.au",
+  yotpo: "kmart.com.au",
+  auspost: "auspost.com.au",
+  "home-affairs": "homeaffairs.gov.au",
+  agd: "ag.gov.au",
+  bunnings: "bunnings.com.au",
+  aldi: "aldi.com.au",
+  nab: "nab.com.au",
+  "aws-syd": "aws.amazon.com",
+  "port-melb": "portofmelbourne.com",
+};
+
+const ASX_FOR_ENTITY: Record<string, string> = {
+  woolworths: "WOW",
+  bunnings: "WES",
+  nab: "NAB",
 };
 
 export function getCascadeSnapshot(params?: {
@@ -67,13 +99,15 @@ export function getCascadeSnapshot(params?: {
   detDuration?: number;
   asOf?: string;
   footprint?: string[];
-  selectedEntityId?: string;
+  footprintQuery?: string;
+  maxHop?: number;
 }) {
   const mode: WorkspaceMode = params?.mode || "live";
   const severity = Math.max(0, Math.min(100, Number(params?.severity ?? 50)));
   const detDuration = Math.max(0, Math.min(2, Number(params?.detDuration ?? 1)));
-  const asOf = params?.asOf || "2026-12-23";
+  const asOf = params?.asOf || "2026-12-25";
   const footprint = params?.footprint || [];
+  const asOfDay = Number(asOf.slice(8, 10));
 
   const filteredEntities: Record<string, CascadeEntity> = {};
   for (const [id, ent] of Object.entries(store.entities)) {
@@ -83,9 +117,10 @@ export function getCascadeSnapshot(params?: {
     const activeVeins = getActiveBranches(ent, {
       mode,
       severity,
+      detDuration,
       asOfDate: asOf,
+      maxHop: params?.maxHop,
     });
-    const asOfDay = Number(asOf.slice(8, 10));
     const displayDateLabel =
       mode === "replay" && ent.type === "incident" && asOf < "2026-12-23"
         ? `As of Dec ${asOfDay}`
@@ -117,6 +152,15 @@ export function getCascadeSnapshot(params?: {
     matchesFootprint(e, footprint)
   );
 
+  const footprintPaths = params?.footprintQuery
+    ? findIndirectFootprintPaths(filteredEntities, params.footprintQuery, {
+        mode,
+        severity,
+        detDuration,
+        asOfDate: asOf,
+      })
+    : [];
+
   return {
     asOf,
     mode,
@@ -125,6 +169,7 @@ export function getCascadeSnapshot(params?: {
     ciIsacLevel: asOf >= "2026-12-18" ? "HIGH (Dec 18)" : "ELEVATED",
     entities: filteredEntities,
     matchedEntityCount: matchedEntities.length,
+    footprintPaths,
     calibration,
     whatChanged: visibleChanges.slice(0, 12),
     stream: visibleStream.slice(0, 20),
@@ -134,26 +179,290 @@ export function getCascadeSnapshot(params?: {
   };
 }
 
-function summarizeTelegraphResult(raw: unknown): string {
+function summarizeRaw(raw: unknown): string {
   if (!raw) return "";
   if (typeof raw === "string") return raw.slice(0, 320);
   if (typeof raw === "object") {
     const obj = raw as Record<string, unknown>;
-    if (typeof obj.answer === "string" && obj.answer.trim()) return obj.answer.slice(0, 360);
-    if (typeof obj.brief === "string" && obj.brief.trim()) return obj.brief.slice(0, 320);
+    if (typeof obj.answer === "string" && obj.answer.trim()) return obj.answer.slice(0, 340);
+    if (typeof obj.brief === "string" && obj.brief.trim()) return obj.brief.slice(0, 300);
     if (Array.isArray(obj.articles) && obj.articles.length > 0) {
       const top = obj.articles[0] as Record<string, unknown>;
-      return `${top.title || ""} (${top.source || "Source"})`.slice(0, 320);
+      return `${top.title || ""} (${top.source || "Source"})`.slice(0, 300);
     }
-    return JSON.stringify(obj).slice(0, 320);
+    return JSON.stringify(obj).slice(0, 300);
   }
-  return String(raw).slice(0, 320);
+  return String(raw).slice(0, 300);
+}
+
+function pickMinerForQuestion(entityId: string, question: string, intent?: string) {
+  const q = question.toLowerCase();
+  if (intent === "STOCK_PRICE_ASX_EQUITY" || /asx|share|stock|coles|wow|market|capital|revenue/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.asxPrice;
+  }
+  if (
+    intent === "PURCHASE_ORDER_VERIFY_GENERAL" ||
+    /austender|supplier|contract|tenant|partner|defence|services australia|metrea/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.supplierLinks;
+  }
+  if (intent === "DNS_RECORD_LOOKUP_GENERAL" || /dns|akamai|cloudflare|mx|spf|provider|cdn/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.dnsDependency;
+  }
+  if (/port|vessel|shipping|anchorage|melbourne|botany/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.portWait;
+  }
+  if (/enrich|firmographic|lei|wikidata|saas/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.b2bEnrich;
+  }
+  if (/sla|penalty|contract|demurrage|obligation/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.disruptionCost;
+  }
+  if (entityId === "woolworths" || /news|update|coverage/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.auNewsIntel;
+  }
+  return TELEGRAPH_CASCADE_MINERS.livecertWeb;
+}
+
+async function queryDirectTelegraphMiner(
+  entityId: string,
+  ent: CascadeEntity,
+  question: string,
+  intent?: string
+): Promise<TelegraphAskResponse> {
+  const picked = pickMinerForQuestion(entityId, question, intent);
+  const domain = DOMAIN_FOR_ENTITY[entityId] || "woolworths.com.au";
+  const ticker = ASX_FOR_ENTITY[entityId] || "WOW";
+
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.asxPrice.id) {
+    return callTelegraphMiner(picked.id, {
+      method: "GET",
+      endpoint: "/reaction",
+      payload: { ticker, date: "2026-12-08", windows: "1,5,10" },
+      timeoutMs: 12_000,
+    });
+  }
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.supplierLinks.id) {
+    const qLower = question.toLowerCase();
+    const targetOrg = qLower.includes("services australia")
+      ? "Services Australia"
+      : qLower.includes("taxation office") || qLower.includes("ato")
+        ? "Australian Taxation Office"
+        : qLower.includes("defence")
+          ? "Department of Defence"
+          : qLower.includes("metrea")
+            ? "Metrea Australia"
+            : ent.name.replace(/ —.*$/, "");
+    return callTelegraphMiner(picked.id, {
+      method: "GET",
+      endpoint: "/supplier-links",
+      payload: { organisation: targetOrg },
+      timeoutMs: 12_000,
+    });
+  }
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.dnsDependency.id) {
+    return callTelegraphMiner(picked.id, {
+      method: "GET",
+      endpoint: "/footing",
+      payload: { domains: `${domain},kmart.com.au,auspost.com.au` },
+      timeoutMs: 12_000,
+    });
+  }
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.portWait.id) {
+    return callTelegraphMiner(picked.id, {
+      method: "GET",
+      endpoint: "/port-wait",
+      payload: { port: "Melbourne" },
+      timeoutMs: 12_000,
+    });
+  }
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.b2bEnrich.id) {
+    return callTelegraphMiner(picked.id, {
+      method: "GET",
+      endpoint: "/enrich",
+      payload: { domain },
+      timeoutMs: 12_000,
+    });
+  }
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.auNewsIntel.id) {
+    return callTelegraphMiner(picked.id, {
+      method: "GET",
+      endpoint: "/search",
+      payload: { query: `${ent.short} Australia cyber` },
+      timeoutMs: 12_000,
+    });
+  }
+  if (picked.id === TELEGRAPH_CASCADE_MINERS.disruptionCost.id) {
+    return callTelegraphMiner(picked.id, {
+      method: "POST",
+      endpoint: "/disruption-cost",
+      payload: { contract: question, duration_hours: 168 },
+      timeoutMs: 12_000,
+    });
+  }
+  return callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.livecertWeb.id, {
+    method: "GET",
+    endpoint: "/headlines",
+    payload: { topic: `${ent.short} cyber Australia` },
+    timeoutMs: 12_000,
+  });
+}
+
+function deriveDynamicDiscovery(
+  ent: CascadeEntity,
+  rawTelegraph: unknown,
+  question: string,
+  parentBranch: CascadeBranch | undefined
+): {
+  discoveredLabel: string;
+  discoveredSector: string;
+  discoveredEntities: string[];
+  followUpQuestion: string;
+  kind: "modeled" | "money" | "saas" | "open";
+  epistemicClass: "confirmed" | "verified_model" | "estimate" | "open_question";
+  prob: number;
+  coords: [number, number];
+} {
+  const rawObj = (rawTelegraph && typeof rawTelegraph === "object"
+    ? rawTelegraph
+    : {}) as Record<string, unknown>;
+  const rawText = JSON.stringify(rawObj).toLowerCase();
+
+  // Check if Money Owed (#7116) returned suppliers/customers/disclosed lists, skipping already-mapped labels
+  const existingLabels = new Set(ent.veins.map((v) => v.label.toLowerCase()));
+  const suppliers = rawObj.suppliers as { top?: Array<{ counterpart?: string; total_aud?: number }> } | undefined;
+  const customers = rawObj.customers as { top?: Array<{ counterpart?: string; total_aud?: number }> } | undefined;
+  const allCounterparts = [
+    ...(customers?.top || []),
+    ...(suppliers?.top || []),
+  ].filter((c) => c.counterpart);
+  const freshCounterpart =
+    allCounterparts.find((c) => !existingLabels.has(`${c.counterpart} (${c.total_aud ? `A$${(c.total_aud / 1e6).toFixed(1)}M` : "AusTender link"})`.toLowerCase()) && !Array.from(existingLabels).some((l) => l.includes(c.counterpart!.toLowerCase()))) ||
+    allCounterparts[1] ||
+    allCounterparts[0];
+  if (freshCounterpart?.counterpart) {
+    const topCounterpart = freshCounterpart.counterpart;
+    const amt = freshCounterpart.total_aud;
+    const amtLabel = amt ? `A$${(amt / 1e6).toFixed(1)}M` : "AusTender link";
+    return {
+      discoveredLabel: `${topCounterpart} (${amtLabel})`,
+      discoveredSector: "AusTender Federal / Supply Counterparty",
+      discoveredEntities: [topCounterpart],
+      followUpQuestion: `Inspect ${topCounterpart} supplier links & AusTender dependencies downstream of ${ent.short}`,
+      kind: "saas",
+      epistemicClass: "confirmed",
+      prob: 100,
+      coords: [
+        149.13 + (Math.random() - 0.5) * 4.2,
+        -35.28 + (Math.random() - 0.5) * 3.0,
+      ],
+    };
+  }
+
+  // Check if Truvian ASX (#7052) returned share price move
+  if (/market value|coles|wow|asx:/.test(rawText)) {
+    return {
+      discoveredLabel: "Secondary Supplier & Retail Margin Spillover",
+      discoveredSector: "ASX Capital & Competitor Margin",
+      discoveredEntities: ["Coles (COL.AX)", "Aldi Australia", "Regional Suppliers"],
+      followUpQuestion: `Are ${ent.short}'s displaced customers causing overtime or cold-chain capacity strain at Coles and regional suppliers?`,
+      kind: "money",
+      epistemicClass: "verified_model",
+      prob: 74,
+      coords: [
+        (parentBranch?.coords[0] ?? ent.coords[0]) - 2.6,
+        (parentBranch?.coords[1] ?? ent.coords[1]) + 1.8,
+      ],
+    };
+  }
+
+  // Check if Osuwon Footing (#7039) or Countersign Enrich (#6763) returned shared providers
+  if (/akamai|microsoft|proofpoint|cloudflare|salesforce|google/.test(rawText)) {
+    const providerMatch = rawText.match(/(akamai|proofpoint|salesforce|cloudflare|microsoft 365)/i);
+    const provider = providerMatch ? providerMatch[1].toUpperCase() : "Shared Edge DNS/Cloud";
+    return {
+      discoveredLabel: `Shared Edge/SaaS Surface: ${provider}`,
+      discoveredSector: "Shared Third-Party Cloud / CDN",
+      discoveredEntities: [provider, ent.short],
+      followUpQuestion: `Osuwon Footing (#7039): Which other AU retail or federal domains depend on ${provider} (noting: a link does not show that a disruption reached anyone)?`,
+      kind: "saas",
+      epistemicClass: "verified_model",
+      prob: 68,
+      coords: [
+        (parentBranch?.coords[0] ?? ent.coords[0]) + 2.4,
+        (parentBranch?.coords[1] ?? ent.coords[1]) - 1.9,
+      ],
+    };
+  }
+
+  const nextHop = (parentBranch?.hop ?? 1) + 1;
+  return {
+    discoveredLabel: question.length > 34 ? `${question.slice(0, 34)}…` : question,
+    discoveredSector: `Hop ${nextHop} Downstream Cascade`,
+    discoveredEntities: [ent.short],
+    followUpQuestion:
+      ent.unknowns[0] ||
+      `Quantify Hop ${nextHop + 1} economic & supplier working-capital impact downstream of ${ent.short}.`,
+    kind: ent.id === "home-affairs" || ent.id === "agd" ? "open" : "modeled",
+    epistemicClass: ent.id === "home-affairs" || ent.id === "agd" ? "open_question" : "verified_model",
+    prob: ent.id === "home-affairs" || ent.id === "agd" ? 0 : 66,
+    coords: [
+      (parentBranch?.coords[0] ?? ent.coords[0]) + (Math.random() - 0.5) * 4.0,
+      (parentBranch?.coords[1] ?? ent.coords[1]) + (Math.random() - 0.5) * 3.0,
+    ],
+  };
 }
 
 export async function runAutonomousInvestigation(input?: {
   entityId?: string;
   question?: string;
   intent?: string;
+  parentBranchId?: string;
+  useTelegraphLive?: boolean;
+  /** Optional multi-hop butterfly expansion depth (1..3 steps in a single request) */
+  expandDepth?: number;
+}) {
+  const expandSteps = Math.max(1, Math.min(3, Number(input?.expandDepth ?? 1)));
+  let lastResult: Awaited<ReturnType<typeof runSingleInvestigationStep>> | null = null;
+  const stepsExecuted: Array<{ branchId: string; hop: number; label: string; miner: string }> = [];
+
+  let nextEntityId = input?.entityId;
+  let nextQuestion = input?.question;
+  let nextIntent = input?.intent;
+  let nextParentId = input?.parentBranchId;
+
+  for (let i = 0; i < expandSteps; i++) {
+    const res = await runSingleInvestigationStep({
+      entityId: nextEntityId,
+      question: nextQuestion,
+      intent: nextIntent,
+      parentBranchId: nextParentId,
+      useTelegraphLive: input?.useTelegraphLive,
+    });
+    lastResult = res;
+    stepsExecuted.push({
+      branchId: res.branch.id,
+      hop: res.branch.hop,
+      label: res.branch.label,
+      miner: res.streamItem.model,
+    });
+    nextEntityId = res.entityId;
+    nextQuestion = res.derivedFollowUp;
+    nextParentId = res.branch.id;
+    nextIntent = undefined;
+  }
+
+  return {
+    ...lastResult!,
+    stepsExecuted,
+  };
+}
+
+async function runSingleInvestigationStep(input?: {
+  entityId?: string;
+  question?: string;
+  intent?: string;
+  parentBranchId?: string;
   useTelegraphLive?: boolean;
 }) {
   const nextQueued =
@@ -166,36 +475,43 @@ export async function runAutonomousInvestigation(input?: {
   const question =
     input?.question?.trim() ||
     nextQueued?.question ||
-    `Latest verified operational and financial cascade status for ${ent.name} in Australia (December 2026)`;
-  const intent = input?.intent || nextQueued?.intent || "WEB_SEARCH_GENERAL";
+    `Latest downstream supply, ASX financial, and vendor dependencies for ${ent.name}`;
+  const intent = input?.intent || nextQueued?.intent;
 
   const now = new Date();
   const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   const tsLabel = `Dec ${now.getDate()} · ${hhmm}`;
   const isoNow = now.toISOString();
 
-  // 1. Run Telegraph LIS/Engine ask + relevant Cascade Specialist Miners concurrently
+  // 1. Execute via Telegraph Direct Miner Request mechanism (/engine/ask/:minerId) + local Specialist Miners
   const shouldCallTelegraph = input?.useTelegraphLive !== false;
-  const [telegraphRes, advisoryRes, asxRes, sociRes, supplyRes] = await Promise.all([
-    shouldCallTelegraph
-      ? askTelegraph({
-          intent,
-          params: { query: question },
-          query: question,
-          maxBudgetUsd: 0.03,
-          timeoutMs: 14_000,
-        })
-      : Promise.resolve(null),
-    runCyberAdvisoryMiner({ entity: ent.name, query: question }),
-    runAsxFinancialMiner({ entity: ent.name }),
-    runSociDependencyMiner({ organization: ent.id }),
-    runSupplyLogisticsMiner({ node: ent.name, severity: 55, durationHours: 168 }),
-  ]);
+  const [directMinerRes, secondaryMinerRes, advisoryRes, asxRes, sociRes, supplyRes] =
+    await Promise.all([
+      shouldCallTelegraph
+        ? queryDirectTelegraphMiner(entityId, ent, question, intent)
+        : Promise.resolve(null),
+      shouldCallTelegraph && ent.id === "woolworths"
+        ? callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.asxPrice.id, {
+            method: "GET",
+            endpoint: "/reaction",
+            payload: { ticker: "COL", date: "2026-12-08", windows: "1,5" },
+            timeoutMs: 10_000,
+          })
+        : Promise.resolve(null),
+      runCyberAdvisoryMiner({ entity: ent.name, query: question }),
+      runAsxFinancialMiner({ entity: ent.name }),
+      runSociDependencyMiner({ organization: ent.id }),
+      runSupplyLogisticsMiner({ node: ent.name, severity: 55, durationHours: 168 }),
+    ]);
 
   // 2. Synthesize retrieved evidence
-  const telegraphSummary =
-    telegraphRes && telegraphRes.ok
-      ? summarizeTelegraphResult(telegraphRes.rawResult || telegraphRes.answer)
+  const primarySummary =
+    directMinerRes && directMinerRes.ok
+      ? summarizeRaw(directMinerRes.rawResult || directMinerRes.answer)
+      : "";
+  const secondarySummary =
+    secondaryMinerRes && secondaryMinerRes.ok
+      ? summarizeRaw(secondaryMinerRes.rawResult || secondaryMinerRes.answer)
       : "";
 
   const headlineSnippet =
@@ -204,10 +520,13 @@ export async function runAutonomousInvestigation(input?: {
       : advisoryRes.verifiedFacts[0];
 
   const evidenceSummary = [
-    telegraphSummary ? `Telegraph: ${telegraphSummary}` : null,
-    headlineSnippet,
+    primarySummary
+      ? `${directMinerRes?.minerName || "Telegraph Miner"} (#${directMinerRes?.minerId}): ${primarySummary}`
+      : null,
+    secondarySummary ? `Cross-check (#${secondaryMinerRes?.minerId}): ${secondarySummary}` : null,
+    !primarySummary ? headlineSnippet : null,
     ent.money?.asxTicker
-      ? `${asxRes.ticker}: A$${asxRes.latestPrice ?? "N/A"} (${asxRes.drawdownPct ?? 0}% vs 30d peak; ${asxRes.sourceMode})`
+      ? `${asxRes.ticker}: A$${asxRes.latestPrice ?? "N/A"} (${asxRes.drawdownPct ?? 0}% vs pre-incident)`
       : null,
   ]
     .filter(Boolean)
@@ -220,60 +539,77 @@ export async function runAutonomousInvestigation(input?: {
     proposedProb: ent.id === "home-affairs" || ent.id === "agd" ? 0.05 : 0.72,
   });
 
+  const parentBranch = input?.parentBranchId
+    ? ent.veins.find((v) => v.id === input.parentBranchId)
+    : nextQueued?.parentBranchId
+      ? ent.veins.find((v) => v.id === nextQueued.parentBranchId)
+      : ent.veins[ent.veins.length - 1];
+
+  const discovery = deriveDynamicDiscovery(
+    ent,
+    directMinerRes?.rawResult || directMinerRes?.answer,
+    question,
+    parentBranch
+  );
+
   const derivedProb =
-    verification.antiCorrelationGateTriggered || ent.id === "home-affairs"
+    verification.antiCorrelationGateTriggered || ent.id === "home-affairs" || ent.id === "agd"
       ? 0
-      : Math.round(verification.calibratedProbability * 100);
+      : discovery.epistemicClass === "confirmed"
+        ? 100
+        : Math.round(
+            Math.max(discovery.prob, verification.calibratedProbability * 100)
+          );
 
-  // 4. Autonomously derive next follow-up question from findings & uncertainties
-  const derivedFollowUp =
-    ent.unknowns[0]
-      ? `Investigate unresolved question for ${ent.short}: ${ent.unknowns[0]}`
-      : `Monitor ${ent.short} secondary supplier & SOCI ${ent.sociClass} dependencies for status changes.`;
-
-  if (store.pendingQuestions.length < 8) {
+  // 4. Autonomously queue next deeper follow-up question
+  const derivedFollowUp = discovery.followUpQuestion;
+  if (store.pendingQuestions.length < 10) {
     store.pendingQuestions.push({
       entityId: ent.id,
       question: derivedFollowUp,
-      intent: ent.id === "woolworths" ? "NEWS_SEARCH_GENERAL" : "WEB_SEARCH_GENERAL",
+      intent: discovery.kind === "money" ? "STOCK_PRICE_ASX_EQUITY" : "NEWS_SEARCH_GENERAL",
+      parentBranchId: parentBranch?.id,
     });
   }
 
+  const rawMinerLabel =
+    directMinerRes?.minerName || directMinerRes?.minerSlug || "Cascade Specialist Miners";
+  const telegraphChipLabel = directMinerRes?.ok
+    ? `${rawMinerLabel} (#${directMinerRes.minerId || "?"})`
+    : rawMinerLabel;
+
   const provenance = {
     mode:
-      telegraphRes && telegraphRes.ok
+      directMinerRes && directMinerRes.ok
         ? ("telegraph-live" as const)
         : ("cascade-miner" as const),
-    intent: telegraphRes?.intent || intent,
-    minerId: telegraphRes?.minerId,
-    minerSlug: telegraphRes?.minerSlug || "cascade-au-cyber-advisory",
-    minerName:
-      telegraphRes?.minerName || "Cascade Specialist Miners + Verifier",
-    signalHash: telegraphRes?.signalHash,
-    receiptHash: telegraphRes?.receiptHash,
-    costUsd: telegraphRes?.costUsd ?? 0,
-    durationMs: telegraphRes?.durationMs,
+    intent: directMinerRes?.intent || intent || "WEB_SEARCH_GENERAL",
+    minerId: directMinerRes?.minerId,
+    minerSlug: directMinerRes?.minerSlug || "cascade-au-cyber-advisory",
+    minerName: rawMinerLabel,
+    signalHash: directMinerRes?.signalHash,
+    receiptHash: directMinerRes?.receiptHash,
+    costUsd:
+      (directMinerRes?.costUsd ?? 0) + (secondaryMinerRes?.costUsd ?? 0),
+    durationMs: directMinerRes?.durationMs,
     queriedAt: isoNow,
   };
 
-  const rawMinerLabel = telegraphRes?.minerName || telegraphRes?.minerSlug || "LIS";
-  const telegraphChipLabel = /^telegraph\b/i.test(rawMinerLabel)
-    ? rawMinerLabel
-    : `Telegraph ${rawMinerLabel}`;
-
   const apis = [
-    ...(telegraphRes?.ok ? [telegraphChipLabel] : []),
+    ...(directMinerRes?.ok ? [telegraphChipLabel] : []),
+    ...(secondaryMinerRes?.ok
+      ? [`${secondaryMinerRes.minerName || "ASX Cross-Check"} (#${secondaryMinerRes.minerId})`]
+      : []),
     advisoryRes.sourceMode === "live-rss-nvd" ? "Google News AU RSS" : "AU Advisory Baseline",
-    asxRes.sourceMode === "live-yahoo-asx" ? `Yahoo ASX (${asxRes.ticker})` : "ASX Snapshot",
     `SOCI (${sociRes.observedInfrastructure.sourceMode})`,
   ];
 
   const trace = [
     {
-      ok: Boolean(telegraphRes?.ok || advisoryRes.headlines.length > 0),
-      text: telegraphRes?.ok
-        ? `${telegraphChipLabel} (id ${telegraphRes.minerId || "?"}) answered in ${telegraphRes.durationMs}ms ($${telegraphRes.costUsd.toFixed(2)}).`
-        : `Telegraph live route unavailable or sandbox mode; executed Cascade Specialist Miners (${advisoryRes.sourceMode}).`,
+      ok: Boolean(directMinerRes?.ok || advisoryRes.headlines.length > 0),
+      text: directMinerRes?.ok
+        ? `Direct Telegraph Miner call → ${telegraphChipLabel} answered in ${directMinerRes.durationMs}ms ($${directMinerRes.costUsd.toFixed(2)}).`
+        : `Sandbox fallback: executed Cascade Specialist Miners (${advisoryRes.sourceMode}).`,
       ts: hhmm,
     },
     {
@@ -283,79 +619,71 @@ export async function runAutonomousInvestigation(input?: {
     },
     {
       ok: true,
-      text: `Autonomous follow-up queued: "${derivedFollowUp}"`,
+      text: `Next autonomous follow-up queued: "${derivedFollowUp}"`,
       ts: hhmm,
     },
   ];
 
-  // 5. Update entity branch or append newly discovered branch if custom investigation
-  const isCustomOrNew = Boolean(input?.question);
-  const existingTarget = ent.veins.find((v) => v.kind === "modeled" || v.kind === "money");
-  let prevVal = "";
-  let newVal = "";
-
-  if (isCustomOrNew) {
-    const newBranch: CascadeBranch = {
-      id: `inv-${crypto.randomBytes(3).toString("hex")}`,
-      hop: 2,
-      parent: ent.veins[0]?.id || null,
-      kind: verification.antiCorrelationGateTriggered ? "open" : "modeled",
-      epistemicClass: verification.antiCorrelationGateTriggered
-        ? "open_question"
-        : "verified_model",
-      visibleFrom: isoNow.slice(0, 10),
-      label: question.length > 34 ? `${question.slice(0, 34)}…` : question,
-      coords: [ent.coords[0] + (Math.random() - 0.5) * 3.2, ent.coords[1] + (Math.random() - 0.5) * 2.4],
-      metricBase:
-        verification.antiCorrelationGateTriggered
-          ? "0% Disjoint"
+  // 5. Dynamically expand the cascade tree (no artificial 2-3 hop cap!)
+  const nextHop = Math.min(8, (parentBranch?.hop ?? 1) + 1);
+  const newBranch: CascadeBranch = {
+    id: `dyn-${crypto.randomBytes(3).toString("hex")}`,
+    hop: nextHop,
+    parent: parentBranch?.id || null,
+    kind: verification.antiCorrelationGateTriggered ? "open" : discovery.kind,
+    epistemicClass: verification.antiCorrelationGateTriggered
+      ? "open_question"
+      : discovery.epistemicClass,
+    visibleFrom: isoNow.slice(0, 10),
+    sector: discovery.discoveredSector,
+    affectedEntities: discovery.discoveredEntities,
+    footprintTags: ent.footprint,
+    label: discovery.discoveredLabel,
+    coords: discovery.coords,
+    metricBase:
+      verification.antiCorrelationGateTriggered
+        ? "0% Disjoint"
+        : derivedProb === 100
+          ? "Verified Link"
           : `${derivedProb}% Signal`,
-      probBase: derivedProb,
-      probRange: [Math.max(10, derivedProb - 15), Math.min(92, derivedProb + 12)],
-      reliability: telegraphRes?.ok ? "high" : "moderate",
-      verdict: verification.antiCorrelationGateTriggered ? "OPEN QUESTION" : "VERIFIED MODEL",
-      consensus: telegraphRes?.ok ? "Telegraph + Verifier" : "Cascade Miners + Verifier",
-      brier: 0.065,
-      model: provenance.minerName || "cascade-au-cyber-advisory",
-      apis,
-      evalEngine: "Independent Verifier + Anti-Correlation Gate",
-      ask: question,
-      answerSummary: evidenceSummary || verification.rationale,
-      timeHorizon: "14–30 days",
-      assumptions: [
-        "Derived from latest public advisories, ASX feeds, and Telegraph queries.",
-      ],
-      invalidationConditions: [
-        "Superseded by formal ASX, ACSC, or OAIC primary disclosure.",
-      ],
-      unresolvedQuestions: [derivedFollowUp],
-      followUpSuggestions: [derivedFollowUp],
-      trace,
-      provenance,
-    };
-    ent.veins.push(newBranch);
-    prevVal = "No prior branch";
-    newVal = `${newBranch.label} (${derivedProb}% PROB)`;
-  } else if (existingTarget) {
-    const oldP = branchProb(existingTarget, "live", 50);
-    const nextP =
-      existingTarget.epistemicClass === "open_question"
-        ? 0
-        : Math.max(15, Math.min(92, oldP + (telegraphRes?.ok ? 2 : 1)));
-    prevVal = `${existingTarget.label}: ${oldP}%`;
-    newVal = `${existingTarget.label}: ${nextP}%`;
-    existingTarget.probBase = nextP;
-    if (existingTarget.probRange) {
-      existingTarget.probRange = [
-        Math.max(10, existingTarget.probRange[0]),
-        Math.min(95, Math.max(nextP + 8, existingTarget.probRange[1])),
-      ];
-    }
-    existingTarget.trace = [...existingTarget.trace.slice(-2), ...trace];
-    existingTarget.provenance = provenance;
-    if (telegraphSummary) {
-      existingTarget.answerSummary = `${existingTarget.answerSummary} [Update ${hhmm}: ${telegraphSummary}]`;
-    }
+    probBase: derivedProb,
+    probRange:
+      derivedProb === 100 || derivedProb === 0
+        ? undefined
+        : [Math.max(12, derivedProb - 16), Math.min(92, derivedProb + 12)],
+    reliability: directMinerRes?.ok ? "high" : "moderate",
+    verdict: verification.antiCorrelationGateTriggered
+      ? "OPEN QUESTION"
+      : derivedProb === 100
+        ? "CONFIRMED"
+        : "VERIFIED MODEL",
+    consensus: directMinerRes?.ok
+      ? `Direct Miner #${directMinerRes.minerId} + Verifier`
+      : "Cascade Miners + Verifier",
+    brier: 0.055,
+    model: telegraphChipLabel,
+    apis,
+    evalEngine: `Hop ${nextHop} Dynamic Cascade Verifier`,
+    ask: question,
+    answerSummary: evidenceSummary || verification.rationale,
+    timeHorizon: "14–45 days",
+    assumptions: [
+      "Discovered dynamically via Telegraph direct Miner invocation & cross-verification.",
+    ],
+    invalidationConditions: [
+      "Superseded by formal ASX, ACSC, AusTender, or OAIC primary disclosure.",
+    ],
+    unresolvedQuestions: [derivedFollowUp],
+    followUpSuggestions: [derivedFollowUp],
+    trace,
+    provenance,
+  };
+
+  ent.veins.push(newBranch);
+
+  // Also keep parent branch alive with updated provenance
+  if (parentBranch && !newBranch.parent) {
+    newBranch.parent = parentBranch.id;
   }
 
   // 6. Log What Changed & Signal Stream & Dispatch Webhooks
@@ -364,13 +692,11 @@ export async function runAutonomousInvestigation(input?: {
     ts: tsLabel,
     entityId: ent.id,
     entityName: ent.name,
-    changeType: isCustomOrNew ? "new_finding" : "follow_up_generated",
-    summary: isCustomOrNew
-      ? `Investigated "${question.slice(0, 80)}" → ${derivedProb}% PROB`
-      : `Signal Tick verified ${ent.short} via ${provenance.minerName}`,
-    whyItMatters: evidenceSummary.slice(0, 220) || verification.rationale,
-    previousValue: prevVal,
-    newValue: newVal,
+    changeType: "new_finding",
+    summary: `Hop ${newBranch.hop} expanded on ${ent.short}: ${newBranch.label} (${derivedProb}% PROB)`,
+    whyItMatters: evidenceSummary.slice(0, 240) || verification.rationale,
+    previousValue: parentBranch ? `${parentBranch.label} (Hop ${parentBranch.hop})` : "Origin",
+    newValue: `${newBranch.label} (Hop ${newBranch.hop})`,
     triggeredFollowUp: derivedFollowUp,
     provenance,
   };
@@ -381,12 +707,21 @@ export async function runAutonomousInvestigation(input?: {
     id: `st-${crypto.randomBytes(4).toString("hex")}`,
     ts: tsLabel,
     ent: ent.id,
-    prob: derivedProb,
-    verdict: verification.antiCorrelationGateTriggered ? "OPEN QUESTION" : "VERIFIED MODEL",
-    cls: verification.antiCorrelationGateTriggered ? "b-open" : "b-modeled",
-    model: provenance.minerName || "Telegraph LIS",
+    prob: branchProb(newBranch, "live", 50),
+    verdict: newBranch.verdict,
+    cls:
+      newBranch.verdict === "OPEN QUESTION"
+        ? "b-open"
+        : newBranch.verdict === "CONFIRMED"
+          ? "b-confirmed"
+          : newBranch.kind === "money"
+            ? "b-money"
+            : newBranch.kind === "saas"
+              ? "b-saas"
+              : "b-modeled",
+    model: telegraphChipLabel,
     apis,
-    consensus: telegraphRes?.ok ? "Telegraph + Verifier" : "Cascade Miners",
+    consensus: newBranch.consensus,
     ask: question,
     answerSummary: evidenceSummary || verification.rationale,
     derivedFollowUp,
@@ -400,13 +735,15 @@ export async function runAutonomousInvestigation(input?: {
   store.lastTickAt = isoNow;
 
   const webhookDeliveries = await dispatchWebhooks({
-    type: isCustomOrNew ? "cascade.investigation.completed" : "cascade.signal_tick.verified",
+    type: "faultline.cascade.expanded",
     entityId: ent.id,
     footprint: ent.footprint,
     summary: changeEntry.summary,
     payload: {
       entityId: ent.id,
       entityName: ent.name,
+      branchId: newBranch.id,
+      hop: newBranch.hop,
       probability: derivedProb / 100,
       verdict: streamItem.verdict,
       change: changeEntry,
@@ -417,6 +754,7 @@ export async function runAutonomousInvestigation(input?: {
   return {
     ok: true,
     entityId: ent.id,
+    branch: newBranch,
     streamItem,
     whatChanged: changeEntry,
     derivedFollowUp,
@@ -433,6 +771,12 @@ export async function getPlatformHealth() {
     platform: "Faultline (powered by Telegraph Protocol)",
     telegraph: tg,
     mode: tg.apiConfigured ? "telegraph-live-ready" : "zero-config-sandbox",
+    integratedTelegraphMiners: Object.values(TELEGRAPH_CASCADE_MINERS).map((m) => ({
+      id: m.id,
+      slug: m.slug,
+      name: m.name,
+      intent: m.intent,
+    })),
     specialistMiners: [
       "cascade-au-cyber-advisory",
       "cascade-asx-financial-impact",

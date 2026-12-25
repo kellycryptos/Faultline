@@ -22,14 +22,14 @@ const VERIFIED_ASX_BASELINES: Record<
   { price: number; preClose: number; note: string }
 > = {
   "WOW.AX": {
-    price: 35.42,
+    price: 36.6,
     preClose: 41.72,
-    note: "WOW.AX closed A$41.72 on Dec 7, 2026 prior to second cyber wave; slid to mid-A$35s after A$180M Dec 8–13 disclosure.",
+    note: "Verified via Truvian ASX Share Price (#7052): WOW.AX closed A$41.72 on Dec 7, A$40.68 (-2.49%) on Dec 8 (~A$1.27B mcap loss), A$39.22 (-5.99%) on Dec 9, trading at A$36.60.",
   },
   "COL.AX": {
-    price: 18.85,
-    preClose: 18.4,
-    note: "Coles experienced heavy foot-traffic inflow but warned of stretched pre-Christmas supply lines.",
+    price: 22.48,
+    preClose: 22.09,
+    note: "Verified via Truvian ASX Share Price (#7052): COL.AX closed A$22.09 on Dec 7, A$22.17 (+0.36%) on Dec 8, A$22.48 (+1.77%) on Dec 9; Coles warned of stretched supply lines alongside estimated A$360M sales boost.",
   },
   "NAB.AX": {
     price: 38.9,
@@ -47,7 +47,7 @@ function resolveTicker(input: AsxFinancialQuery): string {
   const raw = (input.ticker || input.entity || "WOW.AX").trim().toUpperCase();
   if (raw.includes("COLES") || raw === "COL" || raw === "COL.AX") return "COL.AX";
   if (raw.includes("NAB")) return "NAB.AX";
-  if (raw.includes("BUNNINGS") || raw.includes("WES")) return "WES.AX";
+  if (raw.includes("BUNNINGS") || raw === "WES") return "WES.AX";
   if (raw.endsWith(".AX")) return raw;
   return "WOW.AX";
 }
@@ -59,7 +59,7 @@ export async function runAsxFinancialMiner(input: AsxFinancialQuery): Promise<As
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1mo&interval=1d`;
     const res = await fetch(url, {
-      headers: { "User-Agent": "TelegraphCascade/1.0" },
+      headers: { "User-Agent": "Faultline/1.0" },
       signal: AbortSignal.timeout(4500),
       cache: "no-store",
     });
@@ -103,7 +103,7 @@ export async function runAsxFinancialMiner(input: AsxFinancialQuery): Promise<As
     latestPrice: base.price,
     preIncidentClose: base.preClose,
     drawdownPct: dd,
-    dateRange: "Dec 2026 verified market snapshot",
+    dateRange: "Dec 2026 verified ASX snapshot",
     displacementGuardrail: `${base.note} Displaced demand is not automatically confirmed profit.`,
     sourceMode: "verified-baseline",
     checkedAt,

@@ -37,6 +37,7 @@ interface Props {
   mode: WorkspaceMode;
   severity: number;
   detDuration: number;
+  maxHop?: number | null;
   replayIdx: number;
   asOfDate: string;
   channels: Record<string, boolean>;
@@ -48,7 +49,11 @@ interface Props {
   onChangeTab: (tab: TabType) => void;
   onSelectEntity: (id: string | null) => void;
   onSelectVein: (id: string | null) => void;
-  onInvestigate: (entityId: string, question: string) => Promise<void>;
+  onInvestigate: (
+    entityId: string,
+    question: string,
+    options?: { parentBranchId?: string; expandDepth?: number }
+  ) => Promise<void>;
   onFireWebhook: (entityId: string) => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -98,6 +103,7 @@ export function InspectorPanel({
   mode,
   severity,
   detDuration,
+  maxHop,
   replayIdx,
   asOfDate,
   channels,
@@ -122,10 +128,12 @@ export function InspectorPanel({
     return getActiveBranches(selectedEntity, {
       mode,
       severity,
+      detDuration,
       asOfDate,
       channels,
+      maxHop: maxHop ?? undefined,
     });
-  }, [selectedEntity, mode, severity, asOfDate, channels]);
+  }, [selectedEntity, mode, severity, detDuration, asOfDate, channels, maxHop]);
 
   const mcpPayload = useMemo(() => {
     if (mcpTool === "get_verification_trace") {
@@ -141,7 +149,7 @@ export function InspectorPanel({
         branch_id: v.id,
         epistemic_class: v.epistemicClass,
         reliability: v.reliability,
-        eval_probability: branchProb(v, mode, severity) / 100,
+        eval_probability: branchProb(v, mode, severity, detDuration) / 100,
         verdict: v.verdict,
         ask_question: v.ask,
         answer: v.answerSummary,
@@ -195,8 +203,8 @@ export function InspectorPanel({
           id: v.id,
           label: v.label,
           verdict: "SIMULATED",
-          metric: branchMetric(v, "detonate", severity, detDuration),
-          probability: branchProb(v, "detonate", severity) / 100,
+          metric: branchMetric(v, mode, severity, detDuration),
+          probability: branchProb(v, "detonate", severity, detDuration) / 100,
         })),
       };
     }
@@ -246,7 +254,7 @@ export function InspectorPanel({
               label: v.label,
               epistemic_class: v.epistemicClass,
               reliability: v.reliability,
-              eval_probability: branchProb(v, mode, severity) / 100,
+              eval_probability: branchProb(v, mode, severity, detDuration) / 100,
               verdict: v.verdict,
               model: v.model,
               provenance: v.provenance,
@@ -789,9 +797,41 @@ export function InspectorPanel({
               <span>{activeVeins.length} active</span>
             </div>
 
+            {mode !== "replay" && (
+              <button
+                disabled={investigating}
+                onClick={() =>
+                  onInvestigate(
+                    selectedEntity.id,
+                    selectedEntity.unknowns[0] ||
+                      `Expand next 2 downstream dependencies & economic consequences for ${selectedEntity.name}`,
+                    {
+                      parentBranchId: selectedVeinId || activeVeins[activeVeins.length - 1]?.id,
+                      expandDepth: 2,
+                    }
+                  )
+                }
+                style={{
+                  width: "100%",
+                  height: 28,
+                  marginBottom: 8,
+                  borderRadius: 4,
+                  border: "1px solid rgba(52, 168, 123, 0.45)",
+                  background: "var(--c-money-bg)",
+                  color: "#5EC99F",
+                  fontSize: 10.5,
+                  fontFamily: "var(--font-mono)",
+                }}
+              >
+                {investigating
+                  ? "Expanding Butterfly via Direct Telegraph Miners..."
+                  : "+ Expand Butterfly (+2 Hops via Telegraph Miners)"}
+              </button>
+            )}
+
             {activeVeins.map((v) => {
               const isSel = selectedVeinId === v.id;
-              const prob = branchProb(v, mode, severity);
+              const prob = branchProb(v, mode, severity, detDuration);
               const col = kindColor(v.kind);
               const probDisplay =
                 v.epistemicClass === "confirmed"
@@ -930,7 +970,8 @@ export function InspectorPanel({
                           onClick={() =>
                             onInvestigate(
                               selectedEntity.id,
-                              v.followUpSuggestions?.[0] || v.unresolvedQuestions[0]
+                              v.followUpSuggestions?.[0] || v.unresolvedQuestions[0],
+                              { parentBranchId: v.id, expandDepth: 1 }
                             )
                           }
                           style={{

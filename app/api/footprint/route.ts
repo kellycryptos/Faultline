@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCascadeSnapshot } from "@/lib/cascade-engine";
-import { matchesFootprint } from "@/lib/cascade-view";
+import { findIndirectFootprintPaths, matchesFootprint } from "@/lib/cascade-view";
 
 export const dynamic = "force-dynamic";
 
 const FootprintSchema = z.object({
   tags: z.array(z.string()).default([]),
   organization: z.string().max(120).optional(),
+  query: z.string().max(120).optional(),
   states: z.array(z.string()).optional(),
   vendors: z.array(z.string()).optional(),
 });
@@ -50,11 +51,22 @@ export async function POST(req: NextRequest) {
         unknowns: e.unknowns,
       }));
 
+    const searchTarget = parsed.data.query || parsed.data.organization || "";
+    const indirectPaths = searchTarget
+      ? findIndirectFootprintPaths(snap.entities, searchTarget, {
+          mode: "live",
+          severity: 50,
+          detDuration: 1,
+          asOfDate: snap.asOf,
+        })
+      : [];
+
     return NextResponse.json({
       organization: parsed.data.organization || "Enterprise / Gov Profile",
       activeTags: parsed.data.tags,
       matchedCount: exposures.length,
       exposures,
+      indirectPaths,
       whatChanged: snap.whatChanged.filter((w) =>
         exposures.some((e) => e.id === w.entityId)
       ),

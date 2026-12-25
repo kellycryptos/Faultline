@@ -34,15 +34,149 @@ export function getTelegraphConfig() {
     nodeUrl: (readEnvValue("TELEGRAPH_NODE_URL") || DEFAULT_NODE_URL).replace(/\/+$/, ""),
     apiUrl: (readEnvValue("TELEGRAPH_API_URL") || DEFAULT_API_URL).replace(/\/+$/, ""),
     apiKey: readEnvValue("TELEGRAPH_API_KEY"),
-    maxAskUsd: Number(readEnvValue("TELEGRAPH_MAX_ASK_USD") || "0.15"),
+    maxAskUsd: Number(readEnvValue("TELEGRAPH_MAX_ASK_USD") || "0.25"),
   };
 }
+
+/**
+ * Curated directory of active community & Cascade-specialist Telegraph Miners
+ * invoked through Telegraph's direct Miner request mechanism (`POST /engine/ask/:miner`).
+ * Note: direct endpoint requests (`method`, `endpoint`, `payload`) address the miner by numeric ID;
+ * intent+params requests work with either slug or numeric ID.
+ */
+export const TELEGRAPH_CASCADE_MINERS = {
+  supplierLinks: {
+    id: "7116",
+    slug: "moneyowed-supplier-links",
+    name: "MONEY OWED Supplier Links",
+    endpoint: "/supplier-links",
+    method: "GET" as const,
+    intent: "PURCHASE_ORDER_VERIFY_GENERAL",
+  },
+  dnsDependency: {
+    id: "7039",
+    slug: "osuwon-footing",
+    name: "Osuwon Footing",
+    endpoint: "/footing",
+    method: "GET" as const,
+    intent: "DNS_RECORD_LOOKUP_GENERAL",
+  },
+  b2bEnrich: {
+    id: "6763",
+    slug: "countersign-enrich",
+    name: "Countersign B2B & SaaS Enricher",
+    endpoint: "/enrich",
+    method: "GET" as const,
+    intent: "B2B_IDENTITY_ENRICHMENT_GENERAL",
+  },
+  auNewsIntel: {
+    id: "6762",
+    slug: "countersign-intel",
+    name: "Countersign AU & Cyber News",
+    endpoint: "/search",
+    method: "GET" as const,
+    intent: "NEWS_SEARCH_GENERAL",
+  },
+  asxPrice: {
+    id: "7052",
+    slug: "truvian-asx-price",
+    name: "Truvian ASX Share Price",
+    endpoint: "/reaction",
+    method: "GET" as const,
+    intent: "STOCK_PRICE_ASX_EQUITY",
+  },
+  asxAdversarial: {
+    id: "7043",
+    slug: "asx-share-price",
+    name: "ASX Share Price (AdversarialEval)",
+    endpoint: "/price",
+    method: "POST" as const,
+    intent: "STOCK_PRICE_ASX_EQUITY",
+  },
+  truvianNews: {
+    id: "7064",
+    slug: "truvian-news-search",
+    name: "Truvian News Search",
+    endpoint: "/search",
+    method: "GET" as const,
+    intent: "NEWS_SEARCH_GENERAL",
+  },
+  truvianHeadlines: {
+    id: "7065",
+    slug: "truvian-news-headlines",
+    name: "Truvian News Headlines",
+    endpoint: "/list",
+    method: "GET" as const,
+    intent: "NEWS_HEADLINES_GENERAL",
+  },
+  truvianThreatIntel: {
+    id: "7056",
+    slug: "truvian-threat-intel",
+    name: "Truvian Threat Intelligence",
+    endpoint: "/indicator",
+    method: "GET" as const,
+    intent: "THREAT_INTELLIGENCE_INDICATOR",
+  },
+  truvianUrlVerdict: {
+    id: "7068",
+    slug: "truvian-url-verdict",
+    name: "Truvian URL Verdict",
+    endpoint: "/verdict",
+    method: "GET" as const,
+    intent: "URL_SCAN_VERDICT",
+  },
+  countersignMaritime: {
+    id: "6596",
+    slug: "countersign-maritime",
+    name: "Countersign Maritime & Delay Risk",
+    endpoint: "/port",
+    method: "GET" as const,
+    intent: "LIVE_PORT_CONGESTION_GENERAL",
+  },
+  portWait: {
+    id: "6947",
+    slug: "asuraproof-port-wait",
+    name: "AsuraProof IMF PortWatch",
+    endpoint: "/port-wait",
+    method: "GET" as const,
+    intent: "LIVE_PORT_CONGESTION_GENERAL",
+  },
+  disruptionCost: {
+    id: "7040",
+    slug: "sensei-disruption-cost",
+    name: "Sensei Disruption Cost Calculator",
+    endpoint: "/disruption-cost",
+    method: "POST" as const,
+    intent: "CONTRACT_OBLIGATION_AUDIT_GENERAL",
+  },
+  livecertWeb: {
+    id: "6347",
+    slug: "livecert",
+    name: "LiveCert Sourced Answers",
+    endpoint: "/headlines",
+    method: "GET" as const,
+    intent: "WEB_SEARCH_GENERAL",
+  },
+  sentinelRisk: {
+    id: "6229",
+    slug: "sentinel-risk-oracle",
+    name: "Telegraph Sentinel Risk Intelligence",
+    endpoint: "/api/v1/miner/web-search",
+    method: "POST" as const,
+    intent: "WEB_SEARCH_GENERAL",
+  },
+} as const;
 
 export interface TelegraphAskOptions {
   query?: string;
   intent?: string;
   params?: Record<string, unknown>;
+  /** Miner slug or numeric ID for Telegraph's direct Miner request (`/engine/ask/:miner`) */
   minerSlug?: string;
+  /** Direct endpoint path on the named Miner (requires numeric miner ID in `minerSlug`) */
+  endpoint?: string;
+  method?: "GET" | "POST";
+  payload?: Record<string, unknown>;
   maxBudgetUsd?: number;
   timeoutMs?: number;
 }
@@ -65,6 +199,10 @@ export interface TelegraphAskResponse {
   error?: string;
 }
 
+/**
+ * Executes an intelligence request through Telegraph's direct Miner request
+ * mechanism (`POST /engine/ask/:miner`) or auto-routed LIS (`POST /engine/ask`).
+ */
 export async function askTelegraph(opts: TelegraphAskOptions): Promise<TelegraphAskResponse> {
   const cfg = getTelegraphConfig();
   const t0 = Date.now();
@@ -81,18 +219,25 @@ export async function askTelegraph(opts: TelegraphAskOptions): Promise<Telegraph
   }
 
   const budget = Math.min(opts.maxBudgetUsd ?? cfg.maxAskUsd, cfg.maxAskUsd);
-  const idempotencyKey = `cascade-${crypto.randomBytes(8).toString("hex")}`;
+  const idempotencyKey = `faultline-${crypto.randomBytes(8).toString("hex")}`;
   const targetPath = opts.minerSlug
     ? `/engine/ask/${encodeURIComponent(opts.minerSlug)}`
     : "/engine/ask";
 
   const body: Record<string, unknown> = {};
-  if (opts.query) body.query = opts.query;
-  if (opts.intent) body.intent = opts.intent;
-  if (opts.params) body.params = opts.params;
-  if (!opts.minerSlug) {
-    body.maxBudgetUsd = budget;
-    body.idempotencyKey = idempotencyKey;
+  if (opts.endpoint) {
+    // Direct Miner endpoint invocation through Telegraph Protocol
+    body.method = opts.method || "GET";
+    body.endpoint = opts.endpoint;
+    body.payload = opts.payload || {};
+  } else {
+    if (opts.query) body.query = opts.query;
+    if (opts.intent) body.intent = opts.intent;
+    if (opts.params) body.params = opts.params;
+    if (!opts.minerSlug) {
+      body.maxBudgetUsd = budget;
+      body.idempotencyKey = idempotencyKey;
+    }
   }
 
   try {
@@ -104,7 +249,7 @@ export async function askTelegraph(opts: TelegraphAskOptions): Promise<Telegraph
         Accept: "application/json",
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
     });
 
     const data = await res.json().catch(() => ({}));
@@ -129,7 +274,7 @@ export async function askTelegraph(opts: TelegraphAskOptions): Promise<Telegraph
     return {
       ok: true,
       mode: "telegraph-live",
-      intent: r?.intent || opts.intent,
+      intent: r?.intent || firstPayment?.intent || opts.intent,
       minerId: r?.miner_id ? String(r.miner_id) : undefined,
       minerSlug: firstPayment?.miner || opts.minerSlug,
       minerName: r?.miner_name,
@@ -152,6 +297,33 @@ export async function askTelegraph(opts: TelegraphAskOptions): Promise<Telegraph
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+/**
+ * Convenience helper for Telegraph direct Miner endpoint requests (`/engine/ask/:minerId`).
+ */
+export async function callTelegraphMiner(
+  minerIdOrSlug: string,
+  opts: {
+    endpoint?: string;
+    method?: "GET" | "POST";
+    payload?: Record<string, unknown>;
+    intent?: string;
+    params?: Record<string, unknown>;
+    query?: string;
+    timeoutMs?: number;
+  }
+): Promise<TelegraphAskResponse> {
+  return askTelegraph({
+    minerSlug: minerIdOrSlug,
+    endpoint: opts.endpoint,
+    method: opts.method,
+    payload: opts.payload,
+    intent: opts.intent,
+    params: opts.params,
+    query: opts.query,
+    timeoutMs: opts.timeoutMs,
+  });
 }
 
 export async function fetchTelegraphLeaderboard(intent?: string) {

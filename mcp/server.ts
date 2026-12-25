@@ -2,7 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { getCascadeSnapshot, runAutonomousInvestigation } from "../lib/cascade-engine";
-import { branchMetric, branchProb, getEntityKpis, matchesFootprint } from "../lib/cascade-view";
+import {
+  branchMetric,
+  branchProb,
+  findIndirectFootprintPaths,
+  getEntityKpis,
+  matchesFootprint,
+} from "../lib/cascade-view";
 import { dispatchWebhooks, listWebhooks } from "../lib/webhooks";
 import { WorkspaceMode } from "../lib/types";
 
@@ -98,9 +104,10 @@ server.registerTool(
     inputSchema: {
       tags: z.array(z.string()).default(["retail", "aws"]),
       organization: z.string().optional(),
+      query: z.string().optional().describe("Trace indirect multi-hop paths reaching a specific enterprise, vendor, or sector"),
     },
   },
-  async ({ tags, organization }) => {
+  async ({ tags, organization, query }) => {
     const snap = getCascadeSnapshot({ mode: "live", footprint: tags });
     const exposures = Object.values(snap.entities)
       .filter((e) => matchesFootprint(e, tags))
@@ -114,11 +121,21 @@ server.registerTool(
         recoveredServices: e.recoveredServices,
         unknowns: e.unknowns,
       }));
+    const indirectPaths =
+      query || organization
+        ? findIndirectFootprintPaths(snap.entities, query || organization || "", {
+            mode: "live",
+            severity: 50,
+            detDuration: 1,
+            asOfDate: snap.asOf,
+          })
+        : [];
     return ok({
       organization: organization || "Enterprise Profile",
       tags,
       matchedCount: exposures.length,
       exposures,
+      indirectPaths,
       whatChanged: snap.whatChanged.filter((w) => exposures.some((e) => e.id === w.entityId)),
     });
   }
@@ -170,10 +187,18 @@ server.registerTool(
       entityId: z.string().optional(),
       question: z.string().min(5),
       intent: z.string().optional(),
+      parentBranchId: z.string().optional(),
+      expandDepth: z.number().int().min(1).max(3).optional(),
     },
   },
-  async ({ entityId, question, intent }) => {
-    const result = await runAutonomousInvestigation({ entityId, question, intent });
+  async ({ entityId, question, intent, parentBranchId, expandDepth }) => {
+    const result = await runAutonomousInvestigation({
+      entityId,
+      question,
+      intent,
+      parentBranchId,
+      expandDepth,
+    });
     return ok(result);
   }
 );

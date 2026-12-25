@@ -1,4 +1,10 @@
-import { CascadeBranch, CascadeEntity, ChannelKind, WorkspaceMode } from "./types";
+import {
+  CascadeBranch,
+  CascadeEntity,
+  ChannelKind,
+  FootprintPathHit,
+  WorkspaceMode,
+} from "./types";
 
 export function branchMetric(
   v: CascadeBranch,
@@ -7,7 +13,10 @@ export function branchMetric(
   detDuration: number
 ): string {
   if (mode === "detonate" && v.metricByDuration) {
-    return v.metricByDuration[detDuration] ?? v.metricBase;
+    const base = v.metricByDuration[detDuration] ?? v.metricBase;
+    if (severity < 30 && v.metricBest) return `${base} · ${v.metricBest}`;
+    if (severity > 70 && v.metricWorst) return `${base} · ${v.metricWorst}`;
+    return base;
   }
   if (v.epistemicClass === "confirmed") {
     return v.metricBase;
@@ -20,11 +29,22 @@ export function branchMetric(
 export function branchProb(
   v: CascadeBranch,
   mode: WorkspaceMode,
-  severity: number
+  severity: number,
+  detDuration: number = 1
 ): number {
   if (v.epistemicClass === "confirmed") return 100;
   if (v.epistemicClass === "open_question") return 0;
-  if (mode !== "detonate" && v.probRange) {
+
+  if (mode === "detonate") {
+    const durBonus = detDuration === 0 ? -12 : detDuration === 2 ? 12 : 0;
+    const sevDelta = Math.round(((severity - 50) / 50) * 16);
+    const base = v.probRange
+      ? Math.round(v.probRange[0] + (severity / 100) * (v.probRange[1] - v.probRange[0]))
+      : v.probBase;
+    return Math.max(8, Math.min(98, base + durBonus + sevDelta));
+  }
+
+  if (v.probRange) {
     const [lo, hi] = v.probRange;
     return Math.round(lo + (severity / 100) * (hi - lo));
   }
@@ -36,21 +56,29 @@ export function getActiveBranches(
   options: {
     mode: WorkspaceMode;
     severity: number;
+    detDuration?: number;
     asOfDate: string;
     channels?: Record<string, boolean>;
+    maxHop?: number;
   }
 ): CascadeBranch[] {
   if (!ent) return [];
   const isDet = options.mode === "detonate";
+  const detDur = options.detDuration ?? 1;
   const raw = isDet && ent.detonateVeins ? ent.detonateVeins : ent.veins;
 
-  return raw.filter((v) => {
+  const candidateList = raw.filter((v) => {
     if (options.mode === "replay" && v.visibleFrom > options.asOfDate) {
       return false;
     }
+    if (typeof options.maxHop === "number" && v.hop > options.maxHop) {
+      return false;
+    }
+    if (isDet && typeof v.minDur === "number" && detDur < v.minDur) {
+      return false;
+    }
     if (
-      !isDet &&
-      v.kind === "modeled" &&
+      (v.kind === "modeled" || v.epistemicClass === "simulated" || v.epistemicClass === "estimate") &&
       typeof v.minSev === "number" &&
       options.severity < v.minSev
     ) {
@@ -61,6 +89,103 @@ export function getActiveBranches(
     }
     return true;
   });
+
+  // Ensure no child branch renders if its parent was filtered out (preserves tree integrity)
+  const keptIds = new Set<string>();
+  const sorted = [...candidateList].sort((a, b) => a.hop - b.hop);
+  const result: CascadeBranch[] = [];
+  for (const v of sorted) {
+    if (!v.parent || keptIds.has(v.parent)) {
+      keptIds.add(v.id);
+      result.push(v);
+    }
+  }
+  return result;
+}
+
+export function getBranchLineageIds(
+  branches: CascadeBranch[],
+  branchId: string | null
+): Set<string> {
+  const lineage = new Set<string>();
+  if (!branchId) return lineage;
+  const byId = new Map(branches.map((b) => [b.id, b]));
+  let cur: CascadeBranch | undefined = byId.get(branchId);
+  let guard = 0;
+  while (cur && guard < 20) {
+    lineage.add(cur.id);
+    cur = cur.parent ? byId.get(cur.parent) : undefined;
+    guard++;
+  }
+  return lineage;
+}
+
+export function findIndirectFootprintPaths(
+  entities: Record<string, CascadeEntity>,
+  query: string,
+  options: { mode: WorkspaceMode; severity: number; detDuration: number; asOfDate: string }
+): FootprintPathHit[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const hits: FootprintPathHit[] = [];
+
+  for (const ent of Object.values(entities)) {
+    const branches = getActiveBranches(ent, options);
+    const byId = new Map(branches.map((b) => [b.id, b]));
+
+    const entMatchText = `${ent.name} ${ent.sector} ${ent.sociClass} ${ent.summary} ${ent.footprint.join(" ")}`.toLowerCase();
+    if (entMatchText.includes(q)) {
+      hits.push({
+        entityId: ent.id,
+        entityName: ent.name,
+        targetName: query.trim(),
+        hopDepth: 0,
+        pathLabels: [ent.short],
+        pathBranchIds: [],
+        summary: `Direct exposure at ${ent.name} (${ent.statusText})`,
+        exposureType: "direct",
+      });
+    }
+
+    for (const b of branches) {
+      const text = `${b.label} ${b.answerSummary} ${b.sector || ""} ${(b.affectedEntities || []).join(" ")} ${(b.footprintTags || []).join(" ")} ${b.apis.join(" ")}`.toLowerCase();
+      if (!text.includes(q)) continue;
+
+      const pathLabels: string[] = [];
+      const pathBranchIds: string[] = [];
+      let cur: CascadeBranch | undefined = b;
+      let guard = 0;
+      while (cur && guard < 15) {
+        pathLabels.unshift(cur.label);
+        pathBranchIds.unshift(cur.id);
+        cur = cur.parent ? byId.get(cur.parent) : undefined;
+        guard++;
+      }
+      pathLabels.unshift(ent.short);
+
+      const exposureType: FootprintPathHit["exposureType"] =
+        b.kind === "saas"
+          ? "indirect_saas"
+          : b.kind === "money"
+            ? "indirect_economic"
+            : /austender|services australia|ato|defence|federal/i.test(text)
+              ? "indirect_gov_contract"
+              : "indirect_supply";
+
+      hits.push({
+        entityId: ent.id,
+        entityName: ent.name,
+        targetName: query.trim(),
+        hopDepth: b.hop,
+        pathLabels,
+        pathBranchIds,
+        summary: b.answerSummary,
+        exposureType,
+      });
+    }
+  }
+
+  return hits.sort((a, b) => a.hopDepth - b.hopDepth);
 }
 
 export function getEntityKpis(
@@ -107,7 +232,7 @@ export function getEntityKpis(
 
   if (ent.id === "auspost") {
     return [
-      { label: "Physical Delivery", val: "Operational" },
+      { label: "Federal Buyer", val: "Services AU A$182M" },
       { label: "Court Order", val: "NSW Injunction" },
       { label: "Scam Pretext", val: `${Math.round(55 + (severity / 100) * 33)}%` },
     ];

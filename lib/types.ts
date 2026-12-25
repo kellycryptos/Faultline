@@ -40,12 +40,16 @@ export interface RuntimeProvenance {
 
 export interface CascadeBranch {
   id: string;
-  hop: 1 | 2 | 3;
+  hop: number;
   parent: string | null;
   kind: ChannelKind;
   epistemicClass: EpistemicClass;
   visibleFrom: string; // YYYY-MM-DD for strict Replay isolation
   minSev?: number;
+  minDur?: number; // 0=24H, 1=7D, 2=30D for Detonate horizon expansion
+  sector?: string;
+  affectedEntities?: string[];
+  footprintTags?: string[];
   label: string;
   coords: [number, number]; // [lng, lat]
   metricBase: string;
@@ -182,6 +186,17 @@ export interface WebhookDeliveryLog {
   ok: boolean;
   statusCode?: number;
   payloadSummary: string;
+}
+
+export interface FootprintPathHit {
+  entityId: string;
+  entityName: string;
+  targetName: string;
+  hopDepth: number;
+  pathLabels: string[];
+  pathBranchIds: string[];
+  summary: string;
+  exposureType: "direct" | "indirect_supply" | "indirect_saas" | "indirect_economic" | "indirect_gov_contract";
 }
 
 export interface FootprintProfile {

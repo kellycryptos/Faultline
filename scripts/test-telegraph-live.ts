@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { askTelegraph, fetchTelegraphHealth } from "../lib/telegraph-client";
+import {
+  callTelegraphMiner,
+  fetchTelegraphHealth,
+  TELEGRAPH_CASCADE_MINERS,
+} from "../lib/telegraph-client";
 import { runAutonomousInvestigation } from "../lib/cascade-engine";
 
 async function main() {
@@ -8,38 +12,48 @@ async function main() {
   console.log("Health:", JSON.stringify(health, null, 2));
 
   if (!health.apiConfigured) {
-    console.log("TELEGRAPH_API_KEY not set — skipping live paid ask (sandbox resilience verified).");
+    console.log("TELEGRAPH_API_KEY not set — skipping live paid direct Miner asks (sandbox verified).");
     return;
   }
 
-  console.log("Running real paid Telegraph WEB_SEARCH_GENERAL ask...");
-  const askRes = await askTelegraph({
-    intent: "WEB_SEARCH_GENERAL",
-    params: { query: "Department of Home Affairs Australia cyber incident December 2026" },
-    query: "Department of Home Affairs Australia cyber incident December 2026",
-    maxBudgetUsd: 0.03,
-  });
-  console.log("Telegraph response:", JSON.stringify({
-    ok: askRes.ok,
-    mode: askRes.mode,
-    minerId: askRes.minerId,
-    minerName: askRes.minerName,
-    costUsd: askRes.costUsd,
-    durationMs: askRes.durationMs,
-    signalHash: askRes.signalHash,
-    receiptHash: askRes.receiptHash,
-  }, null, 2));
-  assert.equal(askRes.ok, true, "Live Telegraph ask must succeed");
+  console.log("Testing direct Telegraph Miner calls (Truvian #7052, Money Owed #7116, Osuwon #7039)...");
+  const [asxRes, supRes, dnsRes] = await Promise.all([
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.asxPrice.id, {
+      method: "GET",
+      endpoint: "/reaction",
+      payload: { ticker: "WOW", date: "2026-12-08", windows: "1,5" },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.supplierLinks.id, {
+      method: "GET",
+      endpoint: "/supplier-links",
+      payload: { organisation: "Australia Post" },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.dnsDependency.id, {
+      method: "GET",
+      endpoint: "/footing",
+      payload: { domains: "woolworths.com.au,kmart.com.au,auspost.com.au" },
+    }),
+  ]);
 
-  console.log("Running full Cascade autonomous investigation powered by Telegraph...");
+  console.log("Truvian #7052:", asxRes.ok, asxRes.minerName, asxRes.receiptHash);
+  console.log("Money Owed #7116:", supRes.ok, supRes.minerName, supRes.receiptHash);
+  console.log("Osuwon #7039:", dnsRes.ok, dnsRes.minerName, dnsRes.receiptHash);
+
+  assert.equal(asxRes.ok, true, "Truvian ASX Miner #7052 direct call must succeed");
+  assert.equal(supRes.ok, true, "Money Owed Miner #7116 direct call must succeed");
+  assert.equal(dnsRes.ok, true, "Osuwon Footing Miner #7039 direct call must succeed");
+
+  console.log("Running 2-hop autonomous butterfly investigation via direct Telegraph Miners...");
   const inv = await runAutonomousInvestigation({
     entityId: "auspost",
-    question: "Australia Post Supreme Court NSW cyber breach December 2026",
-    intent: "WEB_SEARCH_GENERAL",
+    question: "Australia Post federal contract buyers (AusTender) and 186 eCommerce partners exposed",
+    intent: "PURCHASE_ORDER_VERIFY_GENERAL",
     useTelegraphLive: true,
+    expandDepth: 2,
   });
-  console.log("Cascade Update:", JSON.stringify(inv.whatChanged, null, 2));
-  console.log("LIVE TELEGRAPH INTEGRATION PASSED.");
+  console.log("Executed steps:", JSON.stringify(inv.stepsExecuted, null, 2));
+  assert.equal(inv.stepsExecuted.length, 2, "Must expand 2 dynamic hops");
+  console.log("LIVE TELEGRAPH DIRECT MINER INTEGRATION PASSED.");
 }
 
 main().catch((err) => {

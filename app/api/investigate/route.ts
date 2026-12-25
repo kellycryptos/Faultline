@@ -8,6 +8,8 @@ const InvestigateSchema = z.object({
   entityId: z.string().min(1).max(64).optional(),
   question: z.string().min(5).max(800),
   intent: z.string().min(3).max(80).optional(),
+  parentBranchId: z.string().max(64).optional(),
+  expandDepth: z.number().int().min(1).max(3).optional(),
   useTelegraphLive: z.boolean().optional(),
 });
 
