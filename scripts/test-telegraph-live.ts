@@ -16,8 +16,8 @@ async function main() {
     return;
   }
 
-  console.log("Testing direct Telegraph Miner calls (Truvian #7052/#6479, Money Owed #7116, Osuwon #7039, Countersign #6596)...");
-  const [asxRes, filingsRes, supRes, dnsRes, maritimeRes] = await Promise.all([
+  console.log("Testing direct Telegraph Miner calls (Truvian #7052/#6479, Money Owed #7116, Osuwon #7039, Countersign #6596, Chrysolite #6895)...");
+  const [asxRes, filingsRes, supRes] = await Promise.all([
     callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.asxPrice.id, {
       method: "GET",
       endpoint: "/reaction",
@@ -33,6 +33,8 @@ async function main() {
       endpoint: "/supplier-links",
       payload: { organisation: "Australia Post" },
     }),
+  ]);
+  const [dnsRes, maritimeRes, nemRes] = await Promise.all([
     callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.dnsDependency.id, {
       method: "GET",
       endpoint: "/footing",
@@ -42,20 +44,29 @@ async function main() {
       method: "GET",
       endpoint: "/port",
       payload: { port: "Melbourne" },
+      timeoutMs: 25_000,
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.auGridPrice.id, {
+      method: "GET",
+      endpoint: "/aemo-price",
+      payload: { node_or_zone: "VIC1" },
+      timeoutMs: 25_000,
     }),
   ]);
 
-  console.log("Truvian #7052:", asxRes.ok, asxRes.minerName, asxRes.receiptHash);
-  console.log("Truvian #6479:", filingsRes.ok, filingsRes.minerName, filingsRes.receiptHash);
-  console.log("Money Owed #7116:", supRes.ok, supRes.minerName, supRes.receiptHash);
-  console.log("Osuwon #7039:", dnsRes.ok, dnsRes.minerName, dnsRes.receiptHash);
-  console.log("Countersign Maritime #6596:", maritimeRes.ok, maritimeRes.minerName, maritimeRes.receiptHash);
+  console.log("Truvian #7052:", asxRes.ok, asxRes.minerName, asxRes.receiptHash, asxRes.error || "");
+  console.log("Truvian #6479:", filingsRes.ok, filingsRes.minerName, filingsRes.receiptHash, filingsRes.error || "");
+  console.log("Money Owed #7116:", supRes.ok, supRes.minerName, supRes.receiptHash, supRes.error || "");
+  console.log("Osuwon #7039:", dnsRes.ok, dnsRes.minerName, dnsRes.receiptHash, dnsRes.error || "");
+  console.log("Countersign Maritime #6596:", maritimeRes.ok, maritimeRes.minerName, maritimeRes.receiptHash, maritimeRes.error || "");
+  console.log("Chrysolite AEMO #6895:", nemRes.ok, nemRes.minerName, nemRes.receiptHash, nemRes.error || "");
 
   assert.equal(asxRes.ok, true, "Truvian ASX Miner #7052 direct call must succeed");
   assert.equal(filingsRes.ok, true, "Truvian Filings Miner #6479 direct call must succeed");
   assert.equal(supRes.ok, true, "Money Owed Miner #7116 direct call must succeed");
   assert.equal(dnsRes.ok, true, "Osuwon Footing Miner #7039 direct call must succeed");
   assert.equal(maritimeRes.ok, true, "Countersign Maritime #6596 direct call must succeed");
+  assert.equal(nemRes.ok, true, "Chrysolite AEMO NEM #6895 direct call must succeed");
 
   console.log("Running 2-hop autonomous butterfly investigation via direct Telegraph Miners...");
   const inv = await runAutonomousInvestigation({

@@ -22,6 +22,7 @@ Faultline executes live intelligence requests through **Telegraph Protocol's dir
 | **`#7116`** | `moneyowed-supplier-links` | AusTender federal contracts (58,915 notices), AusPost 186 partners, AWS AU 144 orgs, Port of Melbourne 34 tenants | MONEY OWED (`PURCHASE_ORDER_VERIFY_GENERAL`) |
 | **`#7040`** | `sensei-disruption-cost` | Contractual delay & disruption cost calculator (24H / 7D / 30D) | Sensei (`CONTRACT_OBLIGATION_AUDIT_GENERAL`) |
 | **`#6762` / `#6763` / `#6596`** | `countersign-intel` / `countersign-enrich` / `countersign-maritime` | Leak-free `as_of` AU news, B2B/SaaS fingerprinting, primary maritime AIS delay risk (auto-failover when `#6947` returns upstream 402) | Countersign (`NEWS_SEARCH_GENERAL`, `B2B_IDENTITY_ENRICHMENT_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`) |
+| **`#6895`** | `chrysolite-aemo-nem-price` | Real 5-minute AEMO NEM spot electricity prices (`NSW1`, `VIC1`, `QLD1`, `SA1`, `TAS1`) + historical DispatchIS intervals | [Chrysolite (`GRID_POWER_PRICE_GENERAL`)](https://github.com/investor567768/telegraph-provider) |
 | **`#6947`** | `asuraproof-port-wait` | IMF PortWatch live anchorage wait monitor *(secondary backup behind `#6596`)* | AsuraProof (`LIVE_PORT_CONGESTION_GENERAL`) |
 
 ### Faultline Specialist Miners & Core Modules

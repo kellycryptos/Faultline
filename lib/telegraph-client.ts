@@ -173,6 +173,14 @@ export const TELEGRAPH_CASCADE_MINERS = {
     method: "POST" as const,
     intent: "WEB_SEARCH_GENERAL",
   },
+  auGridPrice: {
+    id: "6895",
+    slug: "chrysolite-aemo-nem-price",
+    name: "Chrysolite AEMO NEM Power Price",
+    endpoint: "/aemo-price",
+    method: "GET" as const,
+    intent: "GRID_POWER_PRICE_GENERAL",
+  },
 } as const;
 
 export interface TelegraphAskOptions {

@@ -216,6 +216,12 @@ function pickMinerForQuestion(entityId: string, question: string, intent?: strin
     // Countersign Maritime (#6596) is primary while AsuraProof (#6947) returns upstream 402
     return TELEGRAPH_CASCADE_MINERS.countersignMaritime;
   }
+  if (
+    intent === "GRID_POWER_PRICE_GENERAL" ||
+    /power|grid|electricity|nem|aemo|cold.?storage|nsw1|vic1|qld1|sa1|tas1/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.auGridPrice;
+  }
   if (/enrich|firmographic|lei|wikidata|saas/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.b2bEnrich;
   }
@@ -349,6 +355,24 @@ async function queryDirectTelegraphMiner(
         endpoint: "/search",
         payload: { query: `${ent.short} Australia cyber` },
         timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.auGridPrice.id) {
+      const qLower = question.toLowerCase();
+      const zone = qLower.includes("vic") || entityId === "port-melb" || entityId === "bunnings"
+        ? "VIC1"
+        : qLower.includes("qld") || qLower.includes("berry")
+          ? "QLD1"
+          : qLower.includes("sa1") || qLower.includes("adelaide")
+            ? "SA1"
+            : qLower.includes("tas")
+              ? "TAS1"
+              : "NSW1";
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/aemo-price",
+        payload: { node_or_zone: zone },
+        timeoutMs: 18_000,
       });
     }
     if (mId === TELEGRAPH_CASCADE_MINERS.disruptionCost.id) {
@@ -492,6 +516,25 @@ function deriveDynamicDiscovery(
       epistemicClass: "verified_model",
       prob: pickedCandidate.prob,
       coords: [baseLng, baseLat],
+    };
+  }
+
+  // Check if Chrysolite AEMO NEM (#6895) returned 5-minute spot price data
+  if (rawObj.operator === "AEMO" && rawObj.node_or_zone) {
+    const zone = String(rawObj.node_or_zone);
+    const orig = typeof rawObj.original_price === "string" ? rawObj.original_price : "AEMO spot price";
+    return {
+      discoveredLabel: `AEMO NEM Spot Load: ${zone} (${orig})`,
+      discoveredSector: "Australian Electricity Spot Market (NEM)",
+      discoveredEntities: [zone, "AEMO", "Cold-Chain Facilities"],
+      followUpQuestion: `How does ${zone} 5-minute dispatch pricing (${orig}) affect cold-storage and backup generator costs downstream of ${ent.short}?`,
+      kind: "modeled",
+      epistemicClass: "verified_model",
+      prob: 69,
+      coords: [
+        zone === "VIC1" ? 144.96 : zone === "QLD1" ? 153.03 : 151.21,
+        zone === "VIC1" ? -37.81 : zone === "QLD1" ? -27.47 : -33.87,
+      ],
     };
   }
 
