@@ -27,7 +27,7 @@ interface InitialData {
 
 export function CascadeDesk({ initial }: { initial: InitialData }) {
   const [mode, setMode] = useState<WorkspaceMode>("live");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>("woolworths");
   const [selectedVeinId, setSelectedVeinId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"cascade" | "calibration" | "mcp">("cascade");
   const [severity, setSeverity] = useState(50);

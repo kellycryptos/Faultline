@@ -41,7 +41,7 @@ interface Props {
   footprintTags: string[];
   highlightedPathIds: Set<string>;
   shockPulseKey: number;
-  onSelectEntity: (id: string) => void;
+  onSelectEntity: (id: string | null) => void;
   onSelectVein: (veinId: string) => void;
 }
 
@@ -822,6 +822,18 @@ export function AustraliaCascadeMap({
           }}
         >
           Reset
+        </button>
+        <button
+          className="mc-btn"
+          title="Show all incidents overview"
+          onClick={() => {
+            onSelectEntity(null);
+            camRef.current.tLng = 134.2;
+            camRef.current.tLat = -26.8;
+            camRef.current.tZoom = 1.0;
+          }}
+        >
+          All
         </button>
       </div>
 
