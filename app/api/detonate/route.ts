@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCascadeSnapshot } from "@/lib/cascade-engine";
-import { branchMetric, branchProb, getEntityKpis } from "@/lib/cascade-view";
+import {
+  branchMetric,
+  branchProb,
+  getActiveBranches,
+  getEntityKpis,
+} from "@/lib/cascade-view";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +14,7 @@ const DetonateSchema = z.object({
   targetId: z.string().min(1).max(64).default("aws-syd"),
   duration: z.enum(["24H", "7D", "30D"]).default("7D"),
   severity: z.number().min(0).max(100).default(50),
+  maxHop: z.number().int().min(1).max(8).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -27,13 +33,20 @@ export async function POST(req: NextRequest) {
       mode: "detonate",
       severity: parsed.data.severity,
       detDuration: durIdx,
+      maxHop: parsed.data.maxHop,
     });
     const ent = snap.entities[parsed.data.targetId];
     if (!ent) {
       return NextResponse.json({ error: "Target anchor or entity not found" }, { status: 404 });
     }
 
-    const veins = ent.detonateVeins || [];
+    const veins = getActiveBranches(ent, {
+      mode: "detonate",
+      severity: parsed.data.severity,
+      detDuration: durIdx,
+      asOfDate: snap.asOf,
+      maxHop: parsed.data.maxHop,
+    });
     return NextResponse.json({
       simulated: true,
       warning: "SYNTHETIC_DETONATE: Hypothetical disruption projection, not an active incident.",
@@ -48,7 +61,7 @@ export async function POST(req: NextRequest) {
         label: v.label,
         verdict: "SIMULATED",
         metric: branchMetric(v, "detonate", parsed.data.severity, durIdx),
-        probabilityPct: branchProb(v, "detonate", parsed.data.severity),
+        probabilityPct: branchProb(v, "detonate", parsed.data.severity, durIdx),
         assumptions: v.assumptions,
         invalidationConditions: v.invalidationConditions,
       })),

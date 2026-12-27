@@ -6,6 +6,7 @@ import {
   branchMetric,
   branchProb,
   findIndirectFootprintPaths,
+  getActiveBranches,
   getEntityKpis,
   matchesFootprint,
 } from "../lib/cascade-view";
@@ -30,17 +31,30 @@ server.registerTool(
     inputSchema: {
       mode: z.enum(["live", "detonate", "replay"]).optional(),
       severity: z.number().min(0).max(100).optional(),
+      duration: z.enum(["24H", "7D", "30D"]).optional(),
+      maxHop: z.number().int().min(1).max(8).optional(),
       asOf: z.string().optional().describe("ISO date YYYY-MM-DD for strict historical replay"),
       footprint: z.array(z.string()).optional(),
       entityId: z.string().optional(),
     },
   },
-  async ({ mode = "live", severity = 50, asOf = "2026-12-23", footprint = [], entityId }) => {
+  async ({
+    mode = "live",
+    severity = 50,
+    duration = "7D",
+    maxHop,
+    asOf = "2026-12-23",
+    footprint = [],
+    entityId,
+  }) => {
+    const durIdx = duration === "24H" ? 0 : duration === "30D" ? 2 : 1;
     const snap = getCascadeSnapshot({
       mode: mode as WorkspaceMode,
       severity,
+      detDuration: durIdx,
       asOf,
       footprint,
+      maxHop,
     });
     if (entityId) {
       const ent = snap.entities[entityId];
@@ -49,8 +63,9 @@ server.registerTool(
         asOf,
         mode,
         severity,
+        duration,
         entity: ent,
-        kpis: getEntityKpis(ent, mode as WorkspaceMode, severity, 1),
+        kpis: getEntityKpis(ent, mode as WorkspaceMode, severity, durIdx),
       });
     }
     return ok(snap);
@@ -158,7 +173,12 @@ server.registerTool(
     const snap = getCascadeSnapshot({ mode: "detonate", severity, detDuration: durIdx });
     const ent = snap.entities[targetId];
     if (!ent) return ok({ error: `Target ${targetId} not found` });
-    const veins = ent.detonateVeins || [];
+    const veins = getActiveBranches(ent, {
+      mode: "detonate",
+      severity,
+      detDuration: durIdx,
+      asOfDate: snap.asOf,
+    });
     return ok({
       simulated: true,
       target: ent.id,
@@ -168,10 +188,11 @@ server.registerTool(
       kpis: getEntityKpis(ent, "detonate", severity, durIdx),
       branches: veins.map((v) => ({
         id: v.id,
+        hop: v.hop,
         label: v.label,
         verdict: "SIMULATED",
         metric: branchMetric(v, "detonate", severity, durIdx),
-        probabilityPct: branchProb(v, "detonate", severity),
+        probabilityPct: branchProb(v, "detonate", severity, durIdx),
       })),
     });
   }

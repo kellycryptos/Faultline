@@ -85,6 +85,14 @@ export const TELEGRAPH_CASCADE_MINERS = {
     method: "GET" as const,
     intent: "STOCK_PRICE_ASX_EQUITY",
   },
+  truvianFilings: {
+    id: "6479",
+    slug: "truvian-filings",
+    name: "Truvian ASX Filings Monitor",
+    endpoint: "/monitor",
+    method: "GET" as const,
+    intent: "STOCK_PRICE_ASX_EQUITY",
+  },
   asxAdversarial: {
     id: "7043",
     slug: "asx-share-price",

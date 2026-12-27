@@ -197,6 +197,9 @@ function summarizeRaw(raw: unknown): string {
 
 function pickMinerForQuestion(entityId: string, question: string, intent?: string) {
   const q = question.toLowerCase();
+  if (/announcement|filing|halt|appendix|asx:/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.truvianFilings;
+  }
   if (intent === "STOCK_PRICE_ASX_EQUITY" || /asx|share|stock|coles|wow|market|capital|revenue/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.asxPrice;
   }
@@ -210,13 +213,20 @@ function pickMinerForQuestion(entityId: string, question: string, intent?: strin
     return TELEGRAPH_CASCADE_MINERS.dnsDependency;
   }
   if (/port|vessel|shipping|anchorage|melbourne|botany/.test(q)) {
-    return TELEGRAPH_CASCADE_MINERS.portWait;
+    // Countersign Maritime (#6596) is primary while AsuraProof (#6947) returns upstream 402
+    return TELEGRAPH_CASCADE_MINERS.countersignMaritime;
   }
   if (/enrich|firmographic|lei|wikidata|saas/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.b2bEnrich;
   }
   if (/sla|penalty|contract|demurrage|obligation/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.disruptionCost;
+  }
+  if (/url|phish|domain safety/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.truvianUrlVerdict;
+  }
+  if (/ioc|cve|hash|threat indicator/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.truvianThreatIntel;
   }
   if (entityId === "woolworths" || /news|update|coverage/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.auNewsIntel;
@@ -234,78 +244,159 @@ async function queryDirectTelegraphMiner(
   const domain = DOMAIN_FOR_ENTITY[entityId] || "woolworths.com.au";
   const ticker = ASX_FOR_ENTITY[entityId] || "WOW";
 
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.asxPrice.id) {
-    return callTelegraphMiner(picked.id, {
+  const attempt = async (mId: string): Promise<TelegraphAskResponse> => {
+    if (mId === TELEGRAPH_CASCADE_MINERS.truvianFilings.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/monitor",
+        payload: { ticker },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.asxPrice.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/reaction",
+        payload: { ticker, date: "2026-12-08", windows: "1,5,10" },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.asxAdversarial.id) {
+      return callTelegraphMiner(mId, {
+        method: "POST",
+        endpoint: "/price",
+        payload: { ticker: `${ticker}.AX` },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.supplierLinks.id) {
+      const qLower = question.toLowerCase();
+      const targetOrg = qLower.includes("services australia")
+        ? "Services Australia"
+        : qLower.includes("taxation office") || qLower.includes("ato")
+          ? "Australian Taxation Office"
+          : qLower.includes("defence")
+            ? "Department of Defence"
+            : qLower.includes("metrea")
+              ? "Metrea Australia"
+              : ent.name.replace(/ —.*$/, "");
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/supplier-links",
+        payload: { organisation: targetOrg },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.dnsDependency.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/footing",
+        payload: { domains: `${domain},kmart.com.au,auspost.com.au` },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.countersignMaritime.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/port",
+        payload: { port: "Melbourne" },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.portWait.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/port-wait",
+        payload: { port: "Melbourne" },
+        timeoutMs: 10_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.b2bEnrich.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/enrich",
+        payload: { domain },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.truvianNews.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/search",
+        payload: { q: `${ent.short} Australia cyber` },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.truvianThreatIntel.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/indicator",
+        payload: { value: domain },
+        timeoutMs: 10_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.truvianUrlVerdict.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/verdict",
+        payload: { url: `https://${domain}` },
+        timeoutMs: 10_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.auNewsIntel.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/search",
+        payload: { query: `${ent.short} Australia cyber` },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.disruptionCost.id) {
+      return callTelegraphMiner(mId, {
+        method: "POST",
+        endpoint: "/disruption-cost",
+        payload: { contract: question, duration_hours: 168 },
+        timeoutMs: 12_000,
+      });
+    }
+    return callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.livecertWeb.id, {
       method: "GET",
-      endpoint: "/reaction",
-      payload: { ticker, date: "2026-12-08", windows: "1,5,10" },
+      endpoint: "/headlines",
+      payload: { topic: `${ent.short} cyber Australia` },
       timeoutMs: 12_000,
     });
+  };
+
+  const primary = await attempt(picked.id);
+  if (primary.ok) return primary;
+
+  // Automatic peer-Miner failover if any primary Miner errors or is unavailable
+  const fallbackMap: Record<string, string[]> = {
+    [TELEGRAPH_CASCADE_MINERS.countersignMaritime.id]: [
+      TELEGRAPH_CASCADE_MINERS.portWait.id,
+      TELEGRAPH_CASCADE_MINERS.disruptionCost.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.portWait.id]: [
+      TELEGRAPH_CASCADE_MINERS.countersignMaritime.id,
+      TELEGRAPH_CASCADE_MINERS.disruptionCost.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.asxPrice.id]: [
+      TELEGRAPH_CASCADE_MINERS.asxAdversarial.id,
+      TELEGRAPH_CASCADE_MINERS.truvianFilings.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.auNewsIntel.id]: [
+      TELEGRAPH_CASCADE_MINERS.truvianNews.id,
+      TELEGRAPH_CASCADE_MINERS.livecertWeb.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.dnsDependency.id]: [TELEGRAPH_CASCADE_MINERS.b2bEnrich.id],
+  };
+
+  for (const backupId of fallbackMap[picked.id] || [TELEGRAPH_CASCADE_MINERS.truvianNews.id]) {
+    const backup = await attempt(backupId);
+    if (backup.ok) return backup;
   }
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.supplierLinks.id) {
-    const qLower = question.toLowerCase();
-    const targetOrg = qLower.includes("services australia")
-      ? "Services Australia"
-      : qLower.includes("taxation office") || qLower.includes("ato")
-        ? "Australian Taxation Office"
-        : qLower.includes("defence")
-          ? "Department of Defence"
-          : qLower.includes("metrea")
-            ? "Metrea Australia"
-            : ent.name.replace(/ —.*$/, "");
-    return callTelegraphMiner(picked.id, {
-      method: "GET",
-      endpoint: "/supplier-links",
-      payload: { organisation: targetOrg },
-      timeoutMs: 12_000,
-    });
-  }
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.dnsDependency.id) {
-    return callTelegraphMiner(picked.id, {
-      method: "GET",
-      endpoint: "/footing",
-      payload: { domains: `${domain},kmart.com.au,auspost.com.au` },
-      timeoutMs: 12_000,
-    });
-  }
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.portWait.id) {
-    return callTelegraphMiner(picked.id, {
-      method: "GET",
-      endpoint: "/port-wait",
-      payload: { port: "Melbourne" },
-      timeoutMs: 12_000,
-    });
-  }
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.b2bEnrich.id) {
-    return callTelegraphMiner(picked.id, {
-      method: "GET",
-      endpoint: "/enrich",
-      payload: { domain },
-      timeoutMs: 12_000,
-    });
-  }
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.auNewsIntel.id) {
-    return callTelegraphMiner(picked.id, {
-      method: "GET",
-      endpoint: "/search",
-      payload: { query: `${ent.short} Australia cyber` },
-      timeoutMs: 12_000,
-    });
-  }
-  if (picked.id === TELEGRAPH_CASCADE_MINERS.disruptionCost.id) {
-    return callTelegraphMiner(picked.id, {
-      method: "POST",
-      endpoint: "/disruption-cost",
-      payload: { contract: question, duration_hours: 168 },
-      timeoutMs: 12_000,
-    });
-  }
-  return callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.livecertWeb.id, {
-    method: "GET",
-    endpoint: "/headlines",
-    payload: { topic: `${ent.short} cyber Australia` },
-    timeoutMs: 12_000,
-  });
+
+  return primary;
 }
 
 function deriveDynamicDiscovery(

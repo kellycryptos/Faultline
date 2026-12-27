@@ -15,14 +15,14 @@ Faultline executes live intelligence requests through **Telegraph Protocol's dir
 ### Integrated Community Telegraph Miners (Direct `/engine/ask/:minerId`)
 | Miner ID | Slug | Builder / Role in Faultline | Source / Attribution |
 | :--- | :--- | :--- | :--- |
-| **`#7052`** | `truvian-asx-price` | ASX equity price & event-study `/reaction` vs ASX 200 (Follow the Money) | Truvian (`STOCK_PRICE_ASX_EQUITY`) |
+| **`#7052` / `#6479`** | `truvian-asx-price` / `truvian-filings` | ASX equity price `/reaction` vs ASX 200 & live ASX filings `/monitor` | Truvian (`STOCK_PRICE_ASX_EQUITY`) |
 | **`#7064` / `#7065`** | `truvian-news-search` / `truvian-news-headlines` | Multi-feed AU news search & headlines | Truvian (`NEWS_SEARCH_GENERAL`, `NEWS_HEADLINES_GENERAL`) |
 | **`#7056` / `#7068`** | `truvian-threat-intel` / `truvian-url-verdict` | Keyless blocklist IOC & URL safety checks | Truvian (`THREAT_INTELLIGENCE_INDICATOR`, `URL_SCAN_VERDICT`) |
 | **`#7039`** | `osuwon-footing` | Public DNS & shared provider dependency mapping *(limit: "a link does not show that a disruption reached anyone")* | [Osuwon Footing (#7039) by ace](https://ace-coderr.github.io/osuwon/map/?company=Woolworths) |
 | **`#7116`** | `moneyowed-supplier-links` | AusTender federal contracts (58,915 notices), AusPost 186 partners, AWS AU 144 orgs, Port of Melbourne 34 tenants | MONEY OWED (`PURCHASE_ORDER_VERIFY_GENERAL`) |
 | **`#7040`** | `sensei-disruption-cost` | Contractual delay & disruption cost calculator (24H / 7D / 30D) | Sensei (`CONTRACT_OBLIGATION_AUDIT_GENERAL`) |
-| **`#6762` / `#6763` / `#6596`** | `countersign-intel` / `countersign-enrich` / `countersign-maritime` | Leak-free `as_of` AU news, B2B/SaaS fingerprinting, maritime delay risk | Countersign (`NEWS_SEARCH_GENERAL`, `B2B_IDENTITY_ENRICHMENT_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`) |
-| **`#6947`** | `asuraproof-port-wait` | IMF PortWatch live anchorage wait monitor | AsuraProof (`LIVE_PORT_CONGESTION_GENERAL`) |
+| **`#6762` / `#6763` / `#6596`** | `countersign-intel` / `countersign-enrich` / `countersign-maritime` | Leak-free `as_of` AU news, B2B/SaaS fingerprinting, primary maritime AIS delay risk (auto-failover when `#6947` returns upstream 402) | Countersign (`NEWS_SEARCH_GENERAL`, `B2B_IDENTITY_ENRICHMENT_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`) |
+| **`#6947`** | `asuraproof-port-wait` | IMF PortWatch live anchorage wait monitor *(secondary backup behind `#6596`)* | AsuraProof (`LIVE_PORT_CONGESTION_GENERAL`) |
 
 ### Faultline Specialist Miners & Core Modules
 

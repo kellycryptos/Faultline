@@ -87,6 +87,12 @@ async function main() {
   });
   assert.ok(d.length >= 1);
 
+  const det24Best = getCascadeSnapshot({ mode: "detonate", detDuration: 0, severity: 10 });
+  const det30Worst = getCascadeSnapshot({ mode: "detonate", detDuration: 2, severity: 90 });
+  const pom24 = det24Best.entities["port-melb"].detonateVeins || [];
+  const pom30 = det30Worst.entities["port-melb"].detonateVeins || [];
+  assert.ok(pom30.length > pom24.length, "30D Worst Detonate must uncover more cascade hops than 24H Best");
+
   console.log("ALL TELEGRAPH CASCADE UNIT & LIFECYCLE TESTS PASSED.");
 }
 
