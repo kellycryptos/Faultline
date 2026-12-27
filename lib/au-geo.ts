@@ -121,3 +121,60 @@ export const REPLAY_STEPS: ReplayStep[] = [
   { date: "2026-12-20", label: "Dec 20", note: "Dept. of Home Affairs & AGD contain non-core portals; Aldi supplier notice" },
   { date: "2026-12-23", label: "Dec 23", note: "UBS models up to A$1.1B WOW Q2 drag; continuous Telegraph monitoring" },
 ];
+
+export const TELEGRAPH_COLLABORATORS = [
+  {
+    builder: "ace (Osuwon / Community Cascade)",
+    miners: "#7039 osuwon-footing",
+    role: "Public DNS & supply links (limit: a link does not show that a disruption reached anyone) + unified Cascade host",
+    url: "https://github.com/ace-coderr/telegraph-cascade",
+  },
+  {
+    builder: "mrnetwork0001 (Truvian)",
+    miners: "#7052, #6479, #7064, #7065, #7056, #7068",
+    role: "ASX share price reactions, ASX filings, AU news & IOC/URL checks",
+    url: "https://github.com/mrnetwork0001/Truvian",
+  },
+  {
+    builder: "MONEY OWED",
+    miners: "#7116 moneyowed-supplier-links",
+    role: "AusTender federal contracts, AusPost partners, AWS AU orgs & Port of Melbourne tenants",
+    url: "https://moneyowed.38-49-216-59.sslip.io/miner-links.yaml",
+  },
+  {
+    builder: "ANThonyRix (Countersign)",
+    miners: "#6596, #6762, #6763",
+    role: "Maritime AIS/port wait delays, leak-free AU news & B2B/SaaS enricher",
+    url: "https://github.com/ANThonyRix/countersign-miners",
+  },
+  {
+    builder: "investor567768 (Chrysolite)",
+    miners: "#6895 chrysolite-aemo-nem-price",
+    role: "Real 5-minute AEMO NEM wholesale electricity spot prices (NSW/VIC/QLD/SA/TAS)",
+    url: "https://github.com/investor567768/telegraph-provider",
+  },
+  {
+    builder: "defisensei-maxxing (Sensei)",
+    miners: "#7040 sensei-disruption-cost",
+    role: "Contractual delay & disruption obligation calculator",
+    url: "https://github.com/defisensei-maxxing/telegraph-contract-triggers",
+  },
+  {
+    builder: "Ritapossible (AdversarialEval)",
+    miners: "#7043 asx-share-price",
+    role: "Independent ASX equity verification & adversarial checks",
+    url: "https://github.com/Ritapossible/AdversarialEval",
+  },
+  {
+    builder: "zkasuran · LiveCert · Sentinel · AsuraProof",
+    miners: "#6347, #6229, #6947 (and original Cascade design)",
+    role: "Original Telegraph Cascade design, general web intelligence & PortWatch reference",
+    url: "https://telegraph-cascade-community.vercel.app",
+  },
+  {
+    builder: "kellycryptos (Faultline / SkyClaim)",
+    miners: "#6774, #6767, #6777, #6778, #6769",
+    role: "GLEIF LEI lookup, CVE/CVSS triage, live TLS handshake, URL safety & DNS cross-checks",
+    url: "https://github.com/kellycryptos/SkyClaim",
+  },
+] as const;

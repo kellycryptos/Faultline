@@ -12,19 +12,22 @@
 
 Faultline executes live intelligence requests through **Telegraph Protocol's direct Miner request mechanism** (`POST /engine/ask/:minerId`) across both community-built Cascade Miners and Faultline's 5 reusable specialist Miners:
 
-### Integrated Community Telegraph Miners (Direct `/engine/ask/:minerId`)
+### Integrated Community Telegraph Miners & Contributors (Direct `/engine/ask/:minerId`)
+Built collaboratively with the Telegraph Cascade community — also see the restored unified Cascade continuation ([`ace-coderr/telegraph-cascade`](https://github.com/ace-coderr/telegraph-cascade), where Faultline's PR #1 order-depth controls, `#6596`, and `#7116` normalisers are merged) and [`telegraph-cascade-community.vercel.app`](https://telegraph-cascade-community.vercel.app).
+
 | Miner ID | Slug | Builder / Role in Faultline | Source / Attribution |
 | :--- | :--- | :--- | :--- |
-| **`#7052` / `#6479`** | `truvian-asx-price` / `truvian-filings` | ASX equity price `/reaction` vs ASX 200 & live ASX filings `/monitor` | Truvian (`STOCK_PRICE_ASX_EQUITY`) |
-| **`#7064` / `#7065`** | `truvian-news-search` / `truvian-news-headlines` | Multi-feed AU news search & headlines | Truvian (`NEWS_SEARCH_GENERAL`, `NEWS_HEADLINES_GENERAL`) |
-| **`#7056` / `#7068`** | `truvian-threat-intel` / `truvian-url-verdict` | Keyless blocklist IOC & URL safety checks | Truvian (`THREAT_INTELLIGENCE_INDICATOR`, `URL_SCAN_VERDICT`) |
-| **`#7039`** | `osuwon-footing` | Public DNS & shared provider dependency mapping *(limit: "a link does not show that a disruption reached anyone")* | [Osuwon Footing (#7039) by ace](https://ace-coderr.github.io/osuwon/map/?company=Woolworths) |
-| **`#7116`** | `moneyowed-supplier-links` | AusTender federal contracts (58,915 notices), AusPost 186 partners, AWS AU 144 orgs, Port of Melbourne 34 tenants | MONEY OWED (`PURCHASE_ORDER_VERIFY_GENERAL`) |
-| **`#7040`** | `sensei-disruption-cost` | Contractual delay & disruption cost calculator (24H / 7D / 30D) | Sensei (`CONTRACT_OBLIGATION_AUDIT_GENERAL`) |
-| **`#6762` / `#6763` / `#6596`** | `countersign-intel` / `countersign-enrich` / `countersign-maritime` | Leak-free `as_of` AU news, B2B/SaaS fingerprinting, primary maritime AIS delay risk (auto-failover when `#6947` returns upstream 402) | Countersign (`NEWS_SEARCH_GENERAL`, `B2B_IDENTITY_ENRICHMENT_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`) |
-| **`#6895`** | `chrysolite-aemo-nem-price` | Real 5-minute AEMO NEM spot electricity prices (`NSW1`, `VIC1`, `QLD1`, `SA1`, `TAS1`) + historical DispatchIS intervals | [Chrysolite (`GRID_POWER_PRICE_GENERAL`)](https://github.com/investor567768/telegraph-provider) |
-| **`#6947`** | `asuraproof-port-wait` | IMF PortWatch live anchorage wait monitor *(secondary backup behind `#6596`)* | AsuraProof (`LIVE_PORT_CONGESTION_GENERAL`) |
-| **`#6774` / `#6767` / `#6777` / `#6778` / `#6769`** | `skyclaim-gleif-corp-v1` / `cve-nvd-osv-v1` / `tls-cert-v1` / `url-phish-v1` / `dns-ip-v1` | Approved GLEIF LEI lookup, NVD/OSV CVE CVSS triage, port-443 TLS check & independent URL/DNS failover | [SkyClaim / Kelly](https://github.com/kellycryptos/SkyClaim) (`CORPORATE_REGISTRY_LOOKUP_GENERAL`, `CVE_LOOKUP_CVSS`, `SSL_VERIFICATION_CERT`, `URL_SCAN_VERDICT`, `DNS_RECORD_LOOKUP_GENERAL`) |
+| **`#7052` / `#6479`** | `truvian-asx-price` / `truvian-filings` | ASX equity price `/reaction` vs ASX 200 & live ASX filings `/monitor` | [`mrnetwork0001` (Truvian)](https://github.com/mrnetwork0001/Truvian) |
+| **`#7064` / `#7065`** | `truvian-news-search` / `truvian-news-headlines` | Multi-feed AU news search & headlines | [`mrnetwork0001` (Truvian)](https://truvian.xyz/) |
+| **`#7056` / `#7068`** | `truvian-threat-intel` / `truvian-url-verdict` | Keyless blocklist IOC & URL safety checks | [`mrnetwork0001` (Truvian)](https://github.com/mrnetwork0001/Truvian) |
+| **`#7039`** | `osuwon-footing` | Public DNS & shared provider dependency mapping *(limit: "a link does not show that a disruption reached anyone")* | [`ace-coderr` (Osuwon Footing #7039)](https://ace-coderr.github.io/osuwon/map/?company=Woolworths) |
+| **`#7116`** | `moneyowed-supplier-links` | AusTender federal contracts (58,915 notices), AusPost 186 partners, AWS AU 144 orgs, Port of Melbourne 34 tenants | [MONEY OWED](https://moneyowed.38-49-216-59.sslip.io/miner-links.yaml) |
+| **`#7040`** | `sensei-disruption-cost` | Contractual delay & disruption cost calculator (24H / 7D / 30D) | [`defisensei-maxxing` (Sensei)](https://github.com/defisensei-maxxing/telegraph-contract-triggers) |
+| **`#6762` / `#6763` / `#6596`** | `countersign-intel` / `countersign-enrich` / `countersign-maritime` | Leak-free `as_of` AU news, B2B/SaaS fingerprinting, primary maritime AIS delay risk (auto-failover when `#6947` returns upstream 402) | [`ANThonyRix` (Countersign)](https://github.com/ANThonyRix/countersign-miners) |
+| **`#6895`** | `chrysolite-aemo-nem-price` | Real 5-minute AEMO NEM spot electricity prices (`NSW1`, `VIC1`, `QLD1`, `SA1`, `TAS1`) + historical DispatchIS intervals | [`investor567768` (Chrysolite)](https://github.com/investor567768/telegraph-provider) |
+| **`#7043`** | `asx-share-price` | ASX equity price cross-check backup | [`Ritapossible` (AdversarialEval)](https://github.com/Ritapossible/AdversarialEval) |
+| **`#6947` / `#6347` / `#6229`** | `asuraproof-port-wait` / `livecert` / `sentinel-risk-oracle` | PortWatch reference, sourced web answers & original Cascade architecture (`zkasuran`) | AsuraProof · LiveCert · Sentinel · [`ace-coderr/telegraph-cascade`](https://github.com/ace-coderr/telegraph-cascade) |
+| **`#6774` / `#6767` / `#6777` / `#6778` / `#6769`** | `skyclaim-gleif-corp-v1` / `cve-nvd-osv-v1` / `tls-cert-v1` / `url-phish-v1` / `dns-ip-v1` | Approved GLEIF LEI lookup, NVD/OSV CVE CVSS triage, port-443 TLS check & independent URL/DNS failover | [`kellycryptos` (SkyClaim / Faultline)](https://github.com/kellycryptos/SkyClaim) |
 
 ### Faultline Specialist Miners & Core Modules
 

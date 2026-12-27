@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { REPLAY_STEPS } from "@/lib/au-geo";
+import { REPLAY_STEPS, TELEGRAPH_COLLABORATORS } from "@/lib/au-geo";
 import {
   branchMetric,
   branchProb,
@@ -491,6 +491,44 @@ export function InspectorPanel({
               >
                 Fire Reflex Webhook
               </button>
+            </div>
+
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+              <div className="sec-head" style={{ marginBottom: 6 }}>
+                <span>Telegraph Builders</span>
+                <span>{TELEGRAPH_COLLABORATORS.length} contributors</span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                {TELEGRAPH_COLLABORATORS.map((c) => (
+                  <a
+                    key={c.builder}
+                    href={c.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: "block",
+                      padding: "7px 8px",
+                      borderRadius: 4,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-elevated)",
+                      textDecoration: "none",
+                      color: "inherit",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)" }}>
+                        {c.builder}
+                      </span>
+                      <span className="mono" style={{ fontSize: 9.5, color: "#5EC99F" }}>
+                        {c.miners}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 2, lineHeight: 1.35 }}>
+                      {c.role}
+                    </div>
+                  </a>
+                ))}
+              </div>
             </div>
           </div>
         )}

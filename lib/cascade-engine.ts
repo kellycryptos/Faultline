@@ -16,6 +16,7 @@ import {
   callTelegraphMiner,
   fetchTelegraphHealth,
   TELEGRAPH_CASCADE_MINERS,
+  TELEGRAPH_COLLABORATORS,
   TelegraphAskResponse,
 } from "./telegraph-client";
 import { runCyberAdvisoryMiner } from "./miners/cyber-advisory";
@@ -1030,8 +1031,10 @@ export async function getPlatformHealth() {
       id: m.id,
       slug: m.slug,
       name: m.name,
+      builder: m.builder,
       intent: m.intent,
     })),
+    collaborators: TELEGRAPH_COLLABORATORS,
     specialistMiners: [
       "cascade-au-cyber-advisory",
       "cascade-asx-financial-impact",
