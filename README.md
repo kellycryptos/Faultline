@@ -24,6 +24,7 @@ Faultline executes live intelligence requests through **Telegraph Protocol's dir
 | **`#6762` / `#6763` / `#6596`** | `countersign-intel` / `countersign-enrich` / `countersign-maritime` | Leak-free `as_of` AU news, B2B/SaaS fingerprinting, primary maritime AIS delay risk (auto-failover when `#6947` returns upstream 402) | Countersign (`NEWS_SEARCH_GENERAL`, `B2B_IDENTITY_ENRICHMENT_GENERAL`, `LIVE_PORT_CONGESTION_GENERAL`) |
 | **`#6895`** | `chrysolite-aemo-nem-price` | Real 5-minute AEMO NEM spot electricity prices (`NSW1`, `VIC1`, `QLD1`, `SA1`, `TAS1`) + historical DispatchIS intervals | [Chrysolite (`GRID_POWER_PRICE_GENERAL`)](https://github.com/investor567768/telegraph-provider) |
 | **`#6947`** | `asuraproof-port-wait` | IMF PortWatch live anchorage wait monitor *(secondary backup behind `#6596`)* | AsuraProof (`LIVE_PORT_CONGESTION_GENERAL`) |
+| **`#6774` / `#6767` / `#6777` / `#6778` / `#6769`** | `skyclaim-gleif-corp-v1` / `cve-nvd-osv-v1` / `tls-cert-v1` / `url-phish-v1` / `dns-ip-v1` | Approved GLEIF LEI lookup, NVD/OSV CVE CVSS triage, port-443 TLS check & independent URL/DNS failover | [SkyClaim / Kelly](https://github.com/kellycryptos/SkyClaim) (`CORPORATE_REGISTRY_LOOKUP_GENERAL`, `CVE_LOOKUP_CVSS`, `SSL_VERIFICATION_CERT`, `URL_SCAN_VERDICT`, `DNS_RECORD_LOOKUP_GENERAL`) |
 
 ### Faultline Specialist Miners & Core Modules
 

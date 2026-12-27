@@ -222,16 +222,25 @@ function pickMinerForQuestion(entityId: string, question: string, intent?: strin
   ) {
     return TELEGRAPH_CASCADE_MINERS.auGridPrice;
   }
-  if (/enrich|firmographic|lei|wikidata|saas/.test(q)) {
+  if (intent === "CORPORATE_REGISTRY_LOOKUP_GENERAL" || /\blei\b|gleif|abn|legal entity|corporate registry/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimGleif;
+  }
+  if (/enrich|firmographic|wikidata|saas/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.b2bEnrich;
   }
   if (/sla|penalty|contract|demurrage|obligation/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.disruptionCost;
   }
+  if (intent === "SSL_VERIFICATION_CERT" || /ssl|tls|cert|certificate|handshake/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimTls;
+  }
   if (/url|phish|domain safety/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.truvianUrlVerdict;
   }
-  if (/ioc|cve|hash|threat indicator/.test(q)) {
+  if (intent === "CVE_LOOKUP_CVSS" || /\bcve-\d{4}-\d+|\bcvss\b|vulnerability/.test(q)) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimCve;
+  }
+  if (/ioc|hash|threat indicator/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.truvianThreatIntel;
   }
   if (entityId === "woolworths" || /news|update|coverage/.test(q)) {
@@ -375,6 +384,47 @@ async function queryDirectTelegraphMiner(
         timeoutMs: 18_000,
       });
     }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimGleif.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/corporate",
+        payload: { company: ent.name.replace(/ —.*$/, ""), jurisdiction: "AU" },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimCve.id) {
+      const cveMatch = question.match(/CVE-\d{4}-\d+/i);
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/cve",
+        payload: { cve_id: cveMatch ? cveMatch[0].toUpperCase() : "CVE-2024-3094" },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimTls.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/ssl",
+        payload: { host: domain },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimUrl.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/url-safety",
+        payload: { url: `https://${domain}` },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimDns.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/dns",
+        payload: { domain },
+        timeoutMs: 12_000,
+      });
+    }
     if (mId === TELEGRAPH_CASCADE_MINERS.disruptionCost.id) {
       return callTelegraphMiner(mId, {
         method: "POST",
@@ -412,7 +462,16 @@ async function queryDirectTelegraphMiner(
       TELEGRAPH_CASCADE_MINERS.truvianNews.id,
       TELEGRAPH_CASCADE_MINERS.livecertWeb.id,
     ],
-    [TELEGRAPH_CASCADE_MINERS.dnsDependency.id]: [TELEGRAPH_CASCADE_MINERS.b2bEnrich.id],
+    [TELEGRAPH_CASCADE_MINERS.dnsDependency.id]: [
+      TELEGRAPH_CASCADE_MINERS.skyclaimDns.id,
+      TELEGRAPH_CASCADE_MINERS.b2bEnrich.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.truvianUrlVerdict.id]: [
+      TELEGRAPH_CASCADE_MINERS.skyclaimUrl.id,
+      TELEGRAPH_CASCADE_MINERS.skyclaimTls.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.truvianThreatIntel.id]: [TELEGRAPH_CASCADE_MINERS.skyclaimCve.id],
+    [TELEGRAPH_CASCADE_MINERS.b2bEnrich.id]: [TELEGRAPH_CASCADE_MINERS.skyclaimGleif.id],
   };
 
   for (const backupId of fallbackMap[picked.id] || [TELEGRAPH_CASCADE_MINERS.truvianNews.id]) {
@@ -535,6 +594,40 @@ function deriveDynamicDiscovery(
         zone === "VIC1" ? 144.96 : zone === "QLD1" ? 153.03 : 151.21,
         zone === "VIC1" ? -37.81 : zone === "QLD1" ? -27.47 : -33.87,
       ],
+    };
+  }
+
+  // Check if SkyClaim GLEIF (#6774) returned LEI & corporate registry verification
+  if (rawObj.lei && rawObj.legal_name) {
+    const legal = String(rawObj.legal_name);
+    const lei = String(rawObj.lei);
+    return {
+      discoveredLabel: `GLEIF LEI Verified: ${legal} (${lei.slice(0, 8)}…)`,
+      discoveredSector: "Legal Entity & Corporate Counterparty Registry",
+      discoveredEntities: [legal, `LEI ${lei}`],
+      followUpQuestion: `Inspect Austender / supplier links & shared DNS dependencies for GLEIF entity ${legal} (LEI ${lei}).`,
+      kind: "saas",
+      epistemicClass: "confirmed",
+      prob: 100,
+      coords: [ent.coords[0] + 1.8, ent.coords[1] - 1.4],
+    };
+  }
+
+  // Check if SkyClaim CVE (#6767) or TLS (#6777) returned security posture
+  if (rawObj.cve_id || typeof rawObj.certificate_valid === "boolean") {
+    const isCve = Boolean(rawObj.cve_id);
+    const lbl = isCve
+      ? `CVE Triage: ${rawObj.cve_id} (CVSS ${rawObj.cvss_base_score ?? rawObj.cvss_score ?? "?"})`
+      : `TLS Endpoint Verify: ${rawObj.host || ent.short} (${rawObj.certificate_valid ? "Valid" : "Invalid"})`;
+    return {
+      discoveredLabel: lbl,
+      discoveredSector: isCve ? "Vulnerability & Advisory Triage" : "Endpoint TLS & Service Reachability",
+      discoveredEntities: [ent.short, isCve ? String(rawObj.cve_id) : String(rawObj.host || ent.short)],
+      followUpQuestion: `Check peer AU domains sharing the same vendor stack or TLS posture around ${ent.short}.`,
+      kind: "saas",
+      epistemicClass: "verified_model",
+      prob: 78,
+      coords: [ent.coords[0] - 1.9, ent.coords[1] + 1.5],
     };
   }
 

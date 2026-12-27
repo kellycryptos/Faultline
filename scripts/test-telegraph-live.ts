@@ -61,6 +61,31 @@ async function main() {
   console.log("Countersign Maritime #6596:", maritimeRes.ok, maritimeRes.minerName, maritimeRes.receiptHash, maritimeRes.error || "");
   console.log("Chrysolite AEMO #6895:", nemRes.ok, nemRes.minerName, nemRes.receiptHash, nemRes.error || "");
 
+  console.log("Testing SkyClaim approved Telegraph Miners (#6774 GLEIF, #6767 CVE, #6777 TLS, #6778 URL, #6769 DNS)...");
+  const [gleifRes, cveRes, tlsRes] = await Promise.all([
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimGleif.id, {
+      method: "GET",
+      endpoint: "/corporate",
+      payload: { company: "Woolworths Group Limited", jurisdiction: "AU" },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimCve.id, {
+      method: "GET",
+      endpoint: "/cve",
+      payload: { cve_id: "CVE-2024-3094" },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimTls.id, {
+      method: "GET",
+      endpoint: "/ssl",
+      payload: { host: "woolworths.com.au" },
+    }),
+  ]);
+  console.log("SkyClaim GLEIF #6774:", gleifRes.ok, gleifRes.receiptHash, gleifRes.error || "");
+  console.log("SkyClaim CVE #6767:", cveRes.ok, cveRes.receiptHash, cveRes.error || "");
+  console.log("SkyClaim TLS #6777:", tlsRes.ok, tlsRes.receiptHash, tlsRes.error || "");
+  assert.equal(gleifRes.ok, true, "SkyClaim GLEIF #6774 must succeed");
+  assert.equal(cveRes.ok, true, "SkyClaim CVE #6767 must succeed");
+  assert.equal(tlsRes.ok, true, "SkyClaim TLS #6777 must succeed");
+
   assert.equal(asxRes.ok, true, "Truvian ASX Miner #7052 direct call must succeed");
   assert.equal(filingsRes.ok, true, "Truvian Filings Miner #6479 direct call must succeed");
   assert.equal(supRes.ok, true, "Money Owed Miner #7116 direct call must succeed");

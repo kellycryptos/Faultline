@@ -181,6 +181,46 @@ export const TELEGRAPH_CASCADE_MINERS = {
     method: "GET" as const,
     intent: "GRID_POWER_PRICE_GENERAL",
   },
+  skyclaimGleif: {
+    id: "6774",
+    slug: "skyclaim-gleif-corp-v1",
+    name: "SkyClaim GLEIF Legal Entity Verifier",
+    endpoint: "/corporate",
+    method: "GET" as const,
+    intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
+  },
+  skyclaimCve: {
+    id: "6767",
+    slug: "skyclaim-cve-nvd-osv-v1",
+    name: "SkyClaim CVE/NVD/OSV Triage",
+    endpoint: "/cve",
+    method: "GET" as const,
+    intent: "CVE_LOOKUP_CVSS",
+  },
+  skyclaimTls: {
+    id: "6777",
+    slug: "skyclaim-tls-cert-v1",
+    name: "SkyClaim TLS/SSL Certificate Inspector",
+    endpoint: "/ssl",
+    method: "GET" as const,
+    intent: "SSL_VERIFICATION_CERT",
+  },
+  skyclaimUrl: {
+    id: "6778",
+    slug: "skyclaim-url-phish-v1",
+    name: "SkyClaim URL Safety & Phish Verifier",
+    endpoint: "/url-safety",
+    method: "GET" as const,
+    intent: "URL_SCAN_VERDICT",
+  },
+  skyclaimDns: {
+    id: "6769",
+    slug: "skyclaim-dns-ip-v1",
+    name: "SkyClaim DNS & IP Geolocation",
+    endpoint: "/dns",
+    method: "GET" as const,
+    intent: "DNS_RECORD_LOOKUP_GENERAL",
+  },
 } as const;
 
 export interface TelegraphAskOptions {
