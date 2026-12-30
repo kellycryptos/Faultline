@@ -173,8 +173,8 @@ export const TELEGRAPH_COLLABORATORS = [
   },
   {
     builder: "kellycryptos (Faultline / SkyClaim)",
-    miners: "#6774, #6767, #6777, #6778, #6769",
-    role: "GLEIF LEI lookup, CVE/CVSS triage, live TLS handshake, URL safety & DNS cross-checks",
+    miners: "#6774, #6767, #6777, #6778, #6769, #7808, #7809, #7810, #7811, #7814, #7816",
+    role: "GLEIF LEI, CVE/CVSS, TLS, URL/DNS, email auth (SPF/DMARC/DKIM), ASX/US spot prices, classify, extract & sentiment",
     url: "https://github.com/kellycryptos/SkyClaim",
   },
 ] as const;

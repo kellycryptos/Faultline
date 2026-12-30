@@ -201,6 +201,12 @@ function pickMinerForQuestion(entityId: string, question: string, intent?: strin
   if (/announcement|filing|halt|appendix|asx:/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.truvianFilings;
   }
+  if (
+    intent === "STOCK_PRICE_US_EQUITY" ||
+    /\b(nasdaq|nyse|amzn|msft|akam|crwd|net|googl|meta|aapl|us equity|us stock)\b/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimUsEquity;
+  }
   if (intent === "STOCK_PRICE_ASX_EQUITY" || /asx|share|stock|coles|wow|market|capital|revenue/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.asxPrice;
   }
@@ -210,8 +216,32 @@ function pickMinerForQuestion(entityId: string, question: string, intent?: strin
   ) {
     return TELEGRAPH_CASCADE_MINERS.supplierLinks;
   }
-  if (intent === "DNS_RECORD_LOOKUP_GENERAL" || /dns|akamai|cloudflare|mx|spf|provider|cdn/.test(q)) {
+  if (
+    intent === "EMAIL_SECURITY_GENERAL" ||
+    /\b(dmarc|dkim|spf|bimi|mta-sts|email security|email auth|spoof(?:ing)?|mx record)\b/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimEmailSec;
+  }
+  if (intent === "DNS_RECORD_LOOKUP_GENERAL" || /dns|akamai|cloudflare|mx|provider|cdn/.test(q)) {
     return TELEGRAPH_CASCADE_MINERS.dnsDependency;
+  }
+  if (
+    intent === "SENTIMENT_ANALYSIS_GENERAL" ||
+    /\b(sentiment|tone|backlash|polarity|public reaction)\b/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimSentiment;
+  }
+  if (
+    intent === "TEXT_CLASSIFICATION_GENERAL" ||
+    /\b(classify|categorize|category|triage label)\b/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimClassify;
+  }
+  if (
+    intent === "CONTENT_EXTRACTION_GENERAL" ||
+    /\b(extract fields?|parse notice|structured extract)\b/.test(q)
+  ) {
+    return TELEGRAPH_CASCADE_MINERS.skyclaimExtract;
   }
   if (/port|vessel|shipping|anchorage|melbourne|botany/.test(q)) {
     // Countersign Maritime (#6596) is primary while AsuraProof (#6947) returns upstream 402
@@ -426,6 +456,59 @@ async function queryDirectTelegraphMiner(
         timeoutMs: 12_000,
       });
     }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimAsx.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/asx-price",
+        payload: { ticker },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimEmailSec.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/email-security",
+        payload: { domain },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimClassify.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/classify",
+        payload: {
+          text: question,
+          categories: "security,shipping,billing,legal,technical,account",
+        },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimExtract.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/extract",
+        payload: { content: question },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimSentiment.id) {
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/sentiment",
+        payload: { text: question },
+        timeoutMs: 12_000,
+      });
+    }
+    if (mId === TELEGRAPH_CASCADE_MINERS.skyclaimUsEquity.id) {
+      const usMatch = question.toUpperCase().match(/\b(AMZN|MSFT|AKAM|CRWD|NET|GOOGL|META|AAPL|CLOUD)\b/);
+      const usTicker = usMatch ? usMatch[1] : "AMZN";
+      return callTelegraphMiner(mId, {
+        method: "GET",
+        endpoint: "/stock-price",
+        payload: { symbol: usTicker },
+        timeoutMs: 12_000,
+      });
+    }
     if (mId === TELEGRAPH_CASCADE_MINERS.disruptionCost.id) {
       return callTelegraphMiner(mId, {
         method: "POST",
@@ -456,6 +539,7 @@ async function queryDirectTelegraphMiner(
       TELEGRAPH_CASCADE_MINERS.disruptionCost.id,
     ],
     [TELEGRAPH_CASCADE_MINERS.asxPrice.id]: [
+      TELEGRAPH_CASCADE_MINERS.skyclaimAsx.id,
       TELEGRAPH_CASCADE_MINERS.asxAdversarial.id,
       TELEGRAPH_CASCADE_MINERS.truvianFilings.id,
     ],
@@ -465,7 +549,12 @@ async function queryDirectTelegraphMiner(
     ],
     [TELEGRAPH_CASCADE_MINERS.dnsDependency.id]: [
       TELEGRAPH_CASCADE_MINERS.skyclaimDns.id,
+      TELEGRAPH_CASCADE_MINERS.skyclaimEmailSec.id,
       TELEGRAPH_CASCADE_MINERS.b2bEnrich.id,
+    ],
+    [TELEGRAPH_CASCADE_MINERS.skyclaimEmailSec.id]: [
+      TELEGRAPH_CASCADE_MINERS.skyclaimDns.id,
+      TELEGRAPH_CASCADE_MINERS.dnsDependency.id,
     ],
     [TELEGRAPH_CASCADE_MINERS.truvianUrlVerdict.id]: [
       TELEGRAPH_CASCADE_MINERS.skyclaimUrl.id,
@@ -629,6 +718,56 @@ function deriveDynamicDiscovery(
       epistemicClass: "verified_model",
       prob: 78,
       coords: [ent.coords[0] - 1.9, ent.coords[1] + 1.5],
+    };
+  }
+
+  // Check if SkyClaim Email Security (#7810) returned DMARC/SPF/MX audit
+  if (rawObj.dmarc_policy !== undefined || rawObj.spf_record !== undefined || typeof rawObj.spoofing_risk === "string") {
+    const targetDomain = String(rawObj.domain || DOMAIN_FOR_ENTITY[ent.id] || ent.short);
+    const dmarc = String(rawObj.dmarc_policy || "checked");
+    return {
+      discoveredLabel: `Email Auth Audit: ${targetDomain} (DMARC ${dmarc})`,
+      discoveredSector: "Email Spoofing & Phishing Surface",
+      discoveredEntities: [ent.short, targetDomain],
+      followUpQuestion: `Cross-check TLS certificate (#6777) and URL safety (#6778) for ${targetDomain} customer phishing risk.`,
+      kind: "saas",
+      epistemicClass: "verified_model",
+      prob: 76,
+      coords: [ent.coords[0] - 1.3, ent.coords[1] - 1.4],
+    };
+  }
+
+  // Check if SkyClaim ASX (#7808) or US Equity (#7816) returned spot pricing
+  if (typeof rawObj.price_aud === "number" || typeof rawObj.price_usd === "number") {
+    const isAud = typeof rawObj.price_aud === "number";
+    const sym = String(rawObj.symbol || rawObj.ticker || ent.short);
+    const px = isAud ? `A$${rawObj.price_aud}` : `$${rawObj.price_usd}`;
+    return {
+      discoveredLabel: `Spot Equity Check: ${sym} (${px})`,
+      discoveredSector: isAud ? "ASX Equity Reaction" : "US Vendor Equity Exposure",
+      discoveredEntities: [ent.short, sym],
+      followUpQuestion: `Compare ${sym} spot movement (${px}) against peer disclosures and operational impact on ${ent.short}.`,
+      kind: "modeled",
+      epistemicClass: "confirmed",
+      prob: 90,
+      coords: [ent.coords[0] + 1.6, ent.coords[1] + 1.2],
+    };
+  }
+
+  // Check if SkyClaim Sentiment (#7814) or Classifier (#7809) returned NLP triage
+  if (typeof rawObj.sentiment === "string" || typeof rawObj.category === "string") {
+    const lbl = typeof rawObj.sentiment === "string"
+      ? `Signal Sentiment: ${rawObj.sentiment.toUpperCase()}`
+      : `Incident Class: ${String(rawObj.category).toUpperCase()}`;
+    return {
+      discoveredLabel: lbl,
+      discoveredSector: "Advisory & Signal Triage",
+      discoveredEntities: [ent.short],
+      followUpQuestion: `Extract structured dates, identifiers, and affected brands for ${ent.short} via #7811.`,
+      kind: "modeled",
+      epistemicClass: "verified_model",
+      prob: 74,
+      coords: [ent.coords[0] + 0.9, ent.coords[1] - 1.7],
     };
   }
 

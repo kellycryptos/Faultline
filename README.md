@@ -28,6 +28,7 @@ Built collaboratively with the Telegraph Cascade community — also see the rest
 | **`#7043`** | `asx-share-price` | ASX equity price cross-check backup | [`Ritapossible` (AdversarialEval)](https://github.com/Ritapossible/AdversarialEval) |
 | **`#6947` / `#6347` / `#6229`** | `asuraproof-port-wait` / `livecert` / `sentinel-risk-oracle` | PortWatch reference, sourced web answers & original Cascade architecture (`zkasuran`) | AsuraProof · LiveCert · Sentinel · [`ace-coderr/telegraph-cascade`](https://github.com/ace-coderr/telegraph-cascade) |
 | **`#6774` / `#6767` / `#6777` / `#6778` / `#6769`** | `skyclaim-gleif-corp-v1` / `cve-nvd-osv-v1` / `tls-cert-v1` / `url-phish-v1` / `dns-ip-v1` | Approved GLEIF LEI lookup, NVD/OSV CVE CVSS triage, port-443 TLS check & independent URL/DNS failover | [`kellycryptos` (SkyClaim / Faultline)](https://github.com/kellycryptos/SkyClaim) |
+| **`#7808` / `#7809` / `#7810` / `#7811` / `#7814` / `#7816`** | `skyclaim-asx-equity-v1` / `classify-v1` / `email-sec-v1` / `extract-v1` / `sentiment-v1` / `us-equity-v1` | Approved ASX failover & US vendor equity spot feeds, email auth audit (MX/SPF/DMARC/DKIM), text classification, structured extraction & sentiment scoring | [`kellycryptos` (SkyClaim / Faultline)](https://github.com/kellycryptos/SkyClaim) |
 
 ### Faultline Specialist Miners & Core Modules
 

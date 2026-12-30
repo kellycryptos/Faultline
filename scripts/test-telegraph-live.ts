@@ -86,6 +86,38 @@ async function main() {
   assert.equal(cveRes.ok, true, "SkyClaim CVE #6767 must succeed");
   assert.equal(tlsRes.ok, true, "SkyClaim TLS #6777 must succeed");
 
+  console.log("Testing newly approved SkyClaim Miners (#7808 ASX, #7810 EmailSec, #7814 Sentiment, #7816 US Equity)...");
+  const [asxBackupRes, emailSecRes, sentRes, usEqRes] = await Promise.all([
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimAsx.id, {
+      method: "GET",
+      endpoint: "/asx-price",
+      payload: { ticker: "WOW" },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimEmailSec.id, {
+      method: "GET",
+      endpoint: "/email-security",
+      payload: { domain: "woolworths.com.au" },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimSentiment.id, {
+      method: "GET",
+      endpoint: "/sentiment",
+      payload: { text: "Severe data breach caused customer outrage and halted online orders." },
+    }),
+    callTelegraphMiner(TELEGRAPH_CASCADE_MINERS.skyclaimUsEquity.id, {
+      method: "GET",
+      endpoint: "/stock-price",
+      payload: { symbol: "AMZN" },
+    }),
+  ]);
+  console.log("SkyClaim ASX #7808:", asxBackupRes.ok, asxBackupRes.receiptHash, asxBackupRes.error || "");
+  console.log("SkyClaim EmailSec #7810:", emailSecRes.ok, emailSecRes.receiptHash, emailSecRes.error || "");
+  console.log("SkyClaim Sentiment #7814:", sentRes.ok, sentRes.receiptHash, sentRes.error || "");
+  console.log("SkyClaim US Equity #7816:", usEqRes.ok, usEqRes.receiptHash, usEqRes.error || "");
+  assert.equal(asxBackupRes.ok, true, "SkyClaim ASX #7808 must succeed");
+  assert.equal(emailSecRes.ok, true, "SkyClaim EmailSec #7810 must succeed");
+  assert.equal(sentRes.ok, true, "SkyClaim Sentiment #7814 must succeed");
+  assert.equal(usEqRes.ok, true, "SkyClaim US Equity #7816 must succeed");
+
   assert.equal(asxRes.ok, true, "Truvian ASX Miner #7052 direct call must succeed");
   assert.equal(filingsRes.ok, true, "Truvian Filings Miner #6479 direct call must succeed");
   assert.equal(supRes.ok, true, "Money Owed Miner #7116 direct call must succeed");
